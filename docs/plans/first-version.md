@@ -37,20 +37,20 @@ tests apart. These are guesses.
 
 **Model:** Opus 5.6. A mistake here is permanent once transcripts expire. A judgement, not a measured run.
 
-- [ ] Find the files: every regular file below a project folder except its `memory/` folder and `.DS_Store`. Symlinks
+- [x] Find the files: every regular file below a project folder except its `memory/` folder and `.DS_Store`. Symlinks
       aren't followed. Files that sit beside transcripts, such as saved tool output, are included.
-- [ ] Copy a file: read it as far as its size when opened, compress it to a temporary file in the destination folder,
+- [x] Copy a file: read it as far as its size when opened, compress it to a temporary file in the destination folder,
       flush it to disk, decompress it and compare it with what was read, set its modification time, then rename it.
-- [ ] Handle a changed file. If the new contents begin with the old, the new copy replaces the old one. If not, the old
+- [x] Handle a changed file. If the new contents begin with the old, the new copy replaces the old one. If not, the old
       copy is renamed with the date and kept.
-- [ ] Skip and report a file that disappears or can't be read, and carry on. Finish with a non-zero exit code.
-- [ ] Take a lock, so that two harvests can't run at once. Create folders and files readable only by their owner.
-- [ ] Write `check`: list each source file with no copy, a copy that differs or a copy that won't decompress. Exit 0
+- [x] Skip and report a file that disappears or can't be read, and carry on. Finish with a non-zero exit code.
+- [x] Take a lock, so that two harvests can't run at once. Create folders and files readable only by their owner.
+- [x] Write `check`: list each source file with no copy, a copy that differs or a copy that won't decompress. Exit 0
       only when there are none. A file that has grown since its harvest is listed apart, as needing another harvest.
-- [ ] Refuse to run when the output folder is inside the source folder.
-- [ ] Write tests on made-up files in temporary folders, a failure part-way through a copy among them.
-- [ ] Add a README that says what it is, how to run it and how to restore a transcript with `zstd`.
-- [ ] Add the changelog line.
+- [x] Refuse to run when the output folder is inside the source folder.
+- [x] Write tests on made-up files in temporary folders, a failure part-way through a copy among them.
+- [x] Add a README that says what it is, how to run it and how to restore a transcript with `zstd`.
+- [x] Add the changelog line.
 
 Acceptance:
 
@@ -145,7 +145,16 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 
 ## Deviations
 
-- (none)
+- 2026-12-29, Stage 1 — `check` also reads back copies whose original has gone, because damage to those matters most.
+- 2026-12-29, Stage 1 — the tool is 272 lines, against a guess of 180. Stages 2 and 3 have about 230 left of the 500.
+- 2026-12-29, Stage 1 — `ruff.toml` was added, so that ruff knows the Python version.
+- 2026-12-29, Stage 1 acceptance, on 8,415 real files with a throwaway archive:
+  - A harvest took 7.5 seconds after one was killed at 1.5 seconds, which had left 1,280 good copies and five temporary
+    files. None was left afterwards. `check` took 5.1 seconds, and a harvest with one changed file 0.8 seconds.
+  - `check` listed one file, the transcript of the session running it. A snapshot of the source folder before and after
+    differed in that file only.
+  - The largest transcript, 508 MB, was restored with `zstd` and was identical.
+  - Still to do: `claude --resume` on a restored transcript, which the user checks.
 
 ## Decisions
 

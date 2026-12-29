@@ -1,0 +1,272 @@
+"""Keep Claude Code sessions after their transcripts expire.
+
+harvest   copy new and changed transcripts, compressed, into an archive
+check     compare every transcript with its copy, byte by byte
+
+Transcripts are only ever read. The archive mirrors ~/.claude/projects, with ".zst" added to each
+name, and `zstd -d --long=27` restores a file. A copy describes itself: its header holds the
+original's size and its modification time is the original's.
+"""
+
+import argparse
+import fcntl
+import hashlib
+import os
+import sys
+from collections import Counter
+from collections.abc import Iterator
+from compression import zstd
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import BinaryIO
+
+SOURCE = Path("~/.claude/projects")
+HOME = Path("~/.local/share/gleanings")
+CHUNK = 1 << 20
+WORKERS = 6  # threads: compressing and hashing both release the interpreter lock
+OPTIONS = {
+    zstd.CompressionParameter.compression_level: 3,
+    zstd.CompressionParameter.enable_long_distance_matching: 1,  # images repeat far apart
+    zstd.CompressionParameter.window_log: 27,
+    zstd.CompressionParameter.checksum_flag: 1,
+}
+
+
+class Damaged(Exception):
+    """An archived copy that can't be read back in full."""
+
+
+def find_files(source: Path) -> tuple[list[Path], list[str]]:
+    """Files to archive, relative to source, and the folders that couldn't be read.
+
+    Claude's memory folders are left out, since they don't expire. Symlinks aren't followed.
+    """
+    files, problems = [], []
+
+    def unreadable(error: OSError) -> None:
+        problems.append(f"unreadable: {error.filename}: {error.strerror}")
+
+    for folder, folders, names in os.walk(source, onerror=unreadable):
+        here = Path(folder)
+        if here == source:
+            continue  # only project folders hold sessions
+        if here.parent == source and "memory" in folders:
+            folders.remove("memory")
+        files += [
+            (here / name).relative_to(source)
+            for name in names
+            if name != ".DS_Store" and (here / name).is_file(follow_symlinks=False)
+        ]
+    return sorted(files), problems
+
+
+def copy_path(archive: Path, name: Path) -> Path:
+    return archive / name.parent / f"{name.name}.zst"
+
+
+def read_up_to(file: BinaryIO, size: int) -> Iterator[bytes]:
+    """The next size bytes of a file, or fewer if it ends first."""
+    while size > 0 and (block := file.read(min(CHUNK, size))):
+        size -= len(block)
+        yield block
+
+
+def original_size(copy: Path) -> int:
+    """The size of the original, from the copy's header."""
+    with copy.open("rb") as file:
+        try:
+            size = zstd.get_frame_info(file.read(32)).decompressed_size
+        except zstd.ZstdError as error:
+            raise Damaged(str(error)) from error
+    if size is None:
+        raise Damaged("the header doesn't give a size")
+    return size
+
+
+def read_copy(copy: Path) -> Iterator[bytes]:
+    """The original's contents, raising Damaged unless all of them can be read."""
+    left = original_size(copy)
+    try:
+        with zstd.open(copy, "rb") as file:
+            while block := file.read(CHUNK):
+                left -= len(block)
+                yield block
+    except (zstd.ZstdError, EOFError) as error:
+        raise Damaged(str(error)) from error
+    if left:
+        raise Damaged("the contents don't match the size in the header")
+
+
+def digest(blocks: Iterator[bytes]) -> bytes:
+    total = hashlib.sha256()
+    for block in blocks:
+        total.update(block)
+    return total.digest()
+
+
+def is_current(copy: Path, original: os.stat_result) -> bool:
+    try:
+        same_time = copy.stat().st_mtime_ns == original.st_mtime_ns
+        return same_time and original_size(copy) == original.st_size
+    except FileNotFoundError, Damaged:
+        return False
+
+
+def compress(file: BinaryIO, size: int, target: Path) -> bytes:
+    """Write size bytes of file to target, flushed to disk, and return their digest."""
+    compressor = zstd.ZstdCompressor(options=OPTIONS)
+    compressor.set_pledged_input_size(size)
+    total, left = hashlib.sha256(), size
+    with target.open("wb") as out:
+        for block in read_up_to(file, size):
+            total.update(block)
+            left -= len(block)
+            out.write(compressor.compress(block))
+        if left:
+            raise OSError("the file got shorter while it was being read")
+        out.write(compressor.flush())
+        out.flush()
+        os.fsync(out.fileno())
+    return total.digest()
+
+
+def begins_with_copy(file: BinaryIO, copy: Path) -> bool:
+    """Whether file starts with everything in copy. A damaged copy counts as no."""
+    file.seek(0)
+    try:
+        return all(file.read(len(block)) == block for block in read_copy(copy))
+    except Damaged:
+        return False
+
+
+def set_aside(copy: Path, stamp: str) -> None:
+    """Rename a copy to a name with the date in it, so that nothing replaces it."""
+    base = copy.name.removesuffix(".zst")
+    names = (f"{base}.{stamp}{f'-{n}' if n else ''}.zst" for n in range(1000))
+    os.rename(copy, next(p for name in names if not (p := copy.with_name(name)).exists()))
+
+
+def copy_file(original: Path, copy: Path, stamp: str) -> str:
+    """Bring one copy up to date, and say what was done."""
+    with original.open("rb") as file:
+        # Taken before reading, so a file that changes meanwhile looks out of date next time.
+        found = os.fstat(file.fileno())
+        if is_current(copy, found):
+            return "unchanged"
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        temporary = copy.with_name(f".{copy.name}.tmp")
+        try:
+            written = compress(file, found.st_size, temporary)
+            if digest(read_copy(temporary)) != written:
+                raise Damaged("the new copy doesn't match what was read")
+            os.utime(temporary, ns=(found.st_atime_ns, found.st_mtime_ns))
+            result = "copied"
+            if copy.exists():
+                result = "updated"
+                if not begins_with_copy(file, copy):
+                    set_aside(copy, stamp)
+                    result = "rewritten, older copy kept"
+            os.replace(temporary, copy)
+            return result
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def compare(original: Path, copy: Path) -> str:
+    """How a copy stands against its original: "good", or what is wrong with it."""
+    try:
+        with original.open("rb") as file:
+            size = os.fstat(file.fileno()).st_size
+            if not copy.exists():
+                return "no copy"
+            copied = 0
+            for block in read_copy(copy):
+                if file.read(len(block)) != block:
+                    return "differs"
+                copied += len(block)
+            return "good" if copied >= size else "grown since harvest"
+    except Damaged as error:
+        return f"damaged copy ({error})"
+    except OSError as error:
+        return f"unreadable ({error.strerror or error})"
+
+
+def verify(copy: Path) -> str:
+    """The state of a copy whose original has gone."""
+    try:
+        for _ in read_copy(copy):
+            pass
+    except Damaged as error:
+        return f"damaged copy ({error}), and the original has gone"
+    except OSError as error:
+        return f"unreadable ({error.strerror or error})"
+    return "good"
+
+
+def harvest(source: Path, archive: Path, stamp: str) -> tuple[Counter[str], list[str]]:
+    files, problems = find_files(source)
+
+    def attempt(name: Path) -> tuple[str, str | None]:
+        try:
+            return copy_file(source / name, copy_path(archive, name), stamp), None
+        except (OSError, Damaged) as error:
+            return "failed", f"failed: {name}: {error}"
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        results = list(pool.map(attempt, files))
+    problems += [problem for _, problem in results if problem]
+    return Counter(result for result, _ in results), problems
+
+
+def check(source: Path, archive: Path) -> tuple[Counter[str], list[str]]:
+    files, problems = find_files(source)
+    copies = {copy_path(archive, name) for name in files}
+    orphans = sorted(set(archive.rglob("*.zst")) - copies)
+    with ThreadPoolExecutor(WORKERS) as pool:
+        states = pool.map(lambda name: compare(source / name, copy_path(archive, name)), files)
+        found = list(zip(files, states, strict=True))
+        kept = list(zip(orphans, pool.map(verify, orphans), strict=True))
+    problems += [f"{state}: {name}" for name, state in found if state != "good"]
+    problems += [f"{state}: {copy.relative_to(archive)}" for copy, state in kept if state != "good"]
+    counts = Counter({"good": sum(state == "good" for _, state in found)})
+    counts["kept after the original went or changed"] = sum(state == "good" for _, state in kept)
+    return counts, sorted(problems)
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="gleanings", description=__doc__.split("\n")[0])
+    parser.add_argument("command", choices=["harvest", "check"])
+    parser.add_argument("--source", type=Path, default=SOURCE, help=f"default: {SOURCE}")
+    parser.add_argument("--home", type=Path, default=HOME, help=f"default: {HOME}")
+    options = parser.parse_args(arguments)
+    source = options.source.expanduser().resolve()
+    home = options.home.expanduser().resolve()
+    archive = (home / "archive").resolve()
+    if not source.is_dir():
+        parser.error(f"no such folder: {source}")
+    for output in (home, archive):
+        if output.is_relative_to(source) or source.is_relative_to(output):
+            parser.error(f"{output} and {source} must not be inside one another")
+
+    if options.command == "check":
+        counts, problems = check(source, archive)
+    else:
+        os.umask(0o077)  # everything created from here on is private to its owner
+        archive.mkdir(parents=True, exist_ok=True)
+        with (home / ".lock").open("w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                parser.error("another harvest is running")
+            counts, problems = harvest(source, archive, f"{datetime.now():%Y%m%dT%H%M%S}")
+    if not counts.total() and not problems:
+        problems = [f"no files found in {source}"]
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    print(", ".join(f"{count} {what}" for what, count in counts.items() if count) or "nothing done")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
