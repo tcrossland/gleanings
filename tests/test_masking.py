@@ -1,5 +1,6 @@
 """Text that masking must leave alone. test_database.py has what it must hide."""
 
+import time
 import unittest
 
 from gleanings.masking import mask
@@ -15,6 +16,21 @@ class MaskingTest(unittest.TestCase):
             "the secret: be patient and disciplined",
             "task-management-and-other-long-names",
             "https://example.com/funds/some-global-bond-factsheet-2026.pdf",
+            "a key starts with -----BEGIN PRIVATE KEY----- and then its own text",
             "commit 0123456789abcdef0123456789abcdef01234567",
         ):
             self.assertEqual(mask(text), text)
+
+    def test_key_that_is_cut_short_is_masked_to_its_end(self) -> None:
+        start = "-----BEGIN " + "RSA PRIVATE KEY-----"
+        lines = ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0123", "", "Q7" * 32, "Q7" * 32]
+        for end in ("\n", "\\n", "\r\n"):
+            with self.subTest(end):
+                self.assertEqual(mask(end.join([start, *lines])), "[masked]")
+
+    def test_long_repetitive_text_is_quick(self) -> None:
+        for text in ("token_", "eyJ-", "eyJa.", "://a:", "-----BEGIN PRIVATE KEY-----\n"):
+            with self.subTest(text):
+                started = time.perf_counter()
+                mask(text * (60_000 // len(text)))
+                self.assertLess(time.perf_counter() - started, 1)
