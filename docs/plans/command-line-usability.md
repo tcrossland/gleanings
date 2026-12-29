@@ -147,6 +147,13 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 14 faults put into the code made a test
   fail. On the real database, `search`, `summarise` and `ls` chose the same sessions for each of 12 ranges of dates. Six
   searches gave the same 60 results as before the stage, and the 40 dates that changed went from start to end day.
+- 2026-12-29 — review: standard, 04098df..b11b88d, 61 s, 59,815 tokens, 3 Suggestions
+  - Suggestion · README.md · `--since 7d` covers eight days, but the text said the last week
+  - Suggestion · gleanings/summarise.py · the new order of sessions had no test
+  - Suggestion · gleanings/cli.py · dates in the wrong order were checked only once the database was open
+- 2026-12-29 — all three fixed in `b4090e1`, and checked against the findings without another review, as there was no Warning.
+  Three faults put into the fixes each made a test fail. On `b4090e1`: `python3.15 -m unittest`, run a module at a time, 204
+  tests passed; Ruff's check and format, clean.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
