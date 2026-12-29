@@ -1,0 +1,32 @@
+---
+name: database-loading-and-masking
+description: Recurring ways the database half of gleanings goes wrong - wrong-typed fields, grown versus rebuilt rows, masking tails, untested branches, private words in the plan
+metadata:
+  type: project
+---
+
+Found in the stage 2 review (2026-12-29, range 66d1836..49f8c1c). Check that each still applies
+before citing it.
+
+- **Missing is handled, wrong type isn't.** `parse_line` catches what goes wrong inside it, but a
+  value of the wrong type passes through and fails later, in `parse_transcript` or in SQLite, and
+  stops the whole load. Probe with a number, list, dict, empty string, null and half a surrogate
+  pair in each field taken as it is.
+- **Grown versus rebuilt.** Compare a database that took several harvests with one rebuilt from the
+  same archive. Cost, and which session keeps a forked record, differed. `find_new` orders by
+  modification time, which moves when an old session goes on.
+- **Masking tails.** A pattern can match and still leave the end of the secret behind. Probe with
+  `&`, `@`, `,`, `;`, quotes and escaped JSON inside the value, and assert that no part of it is left.
+- **A masking or parser fix needs a higher `SCHEMA_VERSION`**, or databases already built keep the
+  old rows, secrets included.
+- **Untested branches.** Removing the unknown-cost rule, the load order, the title fallback or
+  the best-first ordering of results failed no test.
+- **Private words in the plan.** Deviations about searches of real sessions can quote them. Read
+  new plan lines against "Never commit real transcript text". Don't quote them in a note either.
+
+**Why:** the database can be rebuilt, but a secret stored in clear, or a load that fails on every
+run, defeats what the README promises.
+
+**How to apply:** run probes through `tests/support.py`'s `Sandbox` in a scratch copy, and revert
+behaviours one at a time to see which a test notices. See also
+[[silent-omissions-and-path-guards]].
