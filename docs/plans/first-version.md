@@ -1,6 +1,6 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 1 of 3
+**Status:** in progress — Stage 2 of 3
 <!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
 
 ## Goal
@@ -33,7 +33,7 @@ tests apart. These are guesses.
 
 ---
 
-## Stage 1 — Archive and check   [current]
+## Stage 1 — Archive and check   [done 2026-12-29]
 
 **Model:** Opus 5.6. A mistake here is permanent once transcripts expire. A judgement, not a measured run.
 
@@ -70,7 +70,7 @@ settings. A transcript is deleted once it is older than both that and `cleanupPe
 sessions that the Code tab still lists, it needs Claude Desktop v4.16336.0 or later (Claude Code documentation, read
 2026-12-29). `check` should pass immediately before the setting is added.
 
-## Stage 2 — Database and search   [not started]
+## Stage 2 — Database and search   [current]
 
 **Model:** Sonnet 5.6. The design is settled, and a mistake can be repaired by rebuilding. Move up to Opus 5.6 if the
 masking test below fails twice. A judgement, not a measured run.
@@ -154,7 +154,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - `check` listed one file, the transcript of the session running it. A snapshot of the source folder before and after
     differed in that file only.
   - The largest transcript, 508 MB, was restored with `zstd` and was identical.
-  - Still to do: `claude --resume` on a restored transcript, which the user checks.
+  - The user harvested to the default folder, restored a transcript from it and opened it with `claude --resume`. The old
+    conversation was there.
 - 2026-12-29, Stage 1 — checks run on e8ecf44: `python3.15 -m unittest`, 21 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 - 2026-12-29 — review: thorough, b641b21..9c66bde, 156 s, 67,628 tokens, 1 Critical, 6 Warnings, 3 Suggestions. The
