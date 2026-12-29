@@ -17,10 +17,18 @@ before citing it.
   modification time, which moves when an old session goes on.
 - **Masking tails.** A pattern can match and still leave the end of the secret behind. Probe with
   `&`, `@`, `,`, `;`, quotes and escaped JSON inside the value, and assert that no part of it is left.
+- **Masking patterns that hang.** Fixes to a pattern can add nested repeats that match the same text
+  two ways. In the re-run (2026-12-29, 2c803cc..f5c8eaa) the header lines of a cut-short private key
+  took exponential time on `word: word: word:`, which hung `harvest` with its lock held. Time each
+  changed pattern on short text that nearly matches, and on its own prefix repeated.
+- **A fix proved on one example.** In the same re-run the URL password still leaked after an `@`,
+  though the earlier finding named that character. Try every character the finding lists.
 - **A masking or parser fix needs a higher `SCHEMA_VERSION`**, or databases already built keep the
   old rows, secrets included.
 - **Untested branches.** Removing the unknown-cost rule, the load order, the title fallback or
   the best-first ordering of results failed no test.
+  In the re-run, neither did the rule for shared records with no `derived-from`, nor removing a
+  leftover `.new` database.
 - **Private words in the plan.** Deviations about searches of real sessions can quote them. Read
   new plan lines against "Never commit real transcript text". Don't quote them in a note either.
 
