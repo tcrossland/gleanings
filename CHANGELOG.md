@@ -4,6 +4,8 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 
 - `status`, or `gleanings` alone, says when the last harvest was, what isn't archived, and how many sessions have a summary.
@@ -36,4 +38,5 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - Each new summary has a headline, which `list`, `search` and `summarise` show above the session's title.
 - `gleanings` is licensed under the Apache License 2.0.
 
+[0.2.0]: https://github.com/tcrossland/gleanings/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tcrossland/gleanings/releases/tag/v0.1.0
