@@ -11,14 +11,13 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- (none — no active plan)
+- [ ] A headline for each summary, and an offer to rename the session: [the plan](plans/headline.md)
 
 ## Next
 
 ### Unscheduled
-- [ ] A better name than the session's title: have `summarise` also write a headline of a few words, and show it where the title is missing or says little — feat — value: H, effort: M — why now: 610 sessions have no summary, and one written before this would have to be paid for again to get a headline. The short format of `list` depends on it too, as about 3 in 10 sessions have no title and others share one or no longer match the work. Suggest the name only: renaming the session itself would write to Claude Code's transcripts
 - [ ] Use a session's own closing note where it has one: have `summarise` prefer the name and the open items that Claude gave when the session was wrapped up, unless something later changes them — feat — value: M, effort: L — why now: it changes the same instructions as the headline, and what was left undone is the least reliable part of a summary. Minnel's `/wrap` is one source of such a note. It stays optional, as most sessions have none. Try it on a few sessions first, which needs approval of the cost
-- [ ] Summarise the 610 sessions that have no summary, with Haiku 5.5 — chore — value: H, effort: L — why now: once the two items above are done. The estimate was $2.51 on 2026-12-29. It needs a new estimate and approval of the cost
+- [ ] Summarise the 610 sessions that have no summary, with Haiku 5.5 — chore — value: H, effort: L — why now: once the headline and the item above are done. The estimate was $2.51 on 2026-12-29. It needs a new estimate and approval of the cost
 - [ ] Package it as a `gleanings` command that runs from any folder — feat — value: H, effort: L — why now: `python3.15 -m gleanings` works only from the repository's folder
 - [ ] `show <session>`: print a session's details, summary and conversation, and the command that resumes it — feat — value: H, effort: M — why now: `search` and `list` give an id, and no command opens it
 - [ ] Accept the first few characters of a session's id wherever an id is taken, and refuse them if they fit more than one — feat — value: H, effort: L — why now: the short format of `list` needs ids that fit on its line
