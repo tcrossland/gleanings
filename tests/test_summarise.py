@@ -12,8 +12,8 @@ from contextlib import closing
 from unittest import mock
 
 from gleanings import claude
-from gleanings.summaries import fingerprint
-from gleanings.summarise import items
+from gleanings.summaries import Summary, fingerprint
+from gleanings.summarise import Session, accept, items
 from tests.support import OWN, SESSION, Sandbox, record, snapshot
 
 OTHER = "22222222-2222-2222-2222-222222222222"
@@ -113,6 +113,22 @@ class SummariseTest(Sandbox):
         (path,) = self.archive.rglob("*.summary.json")
         self.assertEqual(path.parent, self.copy().parent)
         self.assertEqual(path.stat().st_mode & 0o077, 0)
+
+    def test_headline_is_stored(self) -> None:
+        self.replies(walrus=reply(answer() + "\nHEADLINE: Count the walruses"))
+        self.summarise(OWN, "--yes")
+        (path,) = self.archive.rglob("*.summary.json")
+        self.assertEqual(json.loads(path.read_text())["headline"], "Count the walruses")
+
+    def test_summary_from_before_headlines_is_still_good(self) -> None:
+        self.summarise(OWN, "--yes")
+        (path,) = self.archive.rglob("*.summary.json")
+        older = json.loads(path.read_text())
+        del older["headline"]
+        path.write_text(json.dumps(older))
+        self.harvest()  # which fails if anything is reported
+        self.assertIn("Count walruses", self.summarise(OWN, "--yes"))
+        self.assertEqual(len(self.runs()), 1)
 
     def test_summary_survives_a_rebuild(self) -> None:
         self.summarise(OWN, "--yes")
@@ -322,6 +338,30 @@ class AnswerTest(unittest.TestCase):
     def test_no_items(self) -> None:
         for text in ("none", "\nNone.\n", "- none"):
             self.assertEqual(items(text), ())
+
+
+class HeadlineTest(unittest.TestCase):
+    def accept(self, text: str) -> Summary:
+        return accept(Session(OWN, "-zoo", "2026-01-01", "", "walrus"), "a-model", text)
+
+    def test_headline_is_apart_from_what_was_left_undone(self) -> None:
+        for undone, expected in (("- Feed them\n- Count again", 2), ("none", 0)):
+            with self.subTest(undone):
+                summary = self.accept(answer(undone=undone) + "\nHEADLINE: Count the walruses")
+                self.assertEqual(len(summary.undone), expected)
+                self.assertEqual(summary.headline, "Count the walruses")
+
+    def test_answer_without_a_headline_is_kept(self) -> None:
+        for ending in ("", "\nHEADLINE:", "\nHEADLINE: \n"):
+            with self.subTest(ending):
+                summary = self.accept(answer(undone="- Feed them") + ending)
+                self.assertEqual((summary.undone, summary.headline), (("Feed them",), ""))
+
+    def test_only_one_line_is_taken(self) -> None:
+        for given in ("Count  the walruses\n\nI hope this helps.", "\nCount the walruses"):
+            with self.subTest(given):
+                summary = self.accept(f"{answer()}\nHEADLINE: {given}")
+                self.assertEqual(summary.headline, "Count the walruses")
 
 
 class EstimateTest(unittest.TestCase):

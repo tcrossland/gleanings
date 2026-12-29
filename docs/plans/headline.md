@@ -46,11 +46,11 @@ In `list`, with a headline and a title that differs:
 
 Model: Opus 5.6, as the wording is a judgement and the trial has to be read. A judgement, not a measured run.
 
-- [ ] Add the headline to the instructions, the form of the answer and the summary's file — files: `summarise.py`,
+- [x] Add the headline to the instructions, the form of the answer and the summary's file — files: `summarise.py`,
       `summaries.py`
-- [ ] Ask for four to ten words that would tell the session apart in a list of hundreds: the main thing worked on, by
+- [x] Ask for four to ten words that would tell the session apart in a list of hundreds: the main thing worked on, by
       the name the transcript uses, and nothing that isn't in the summary
-- [ ] Tests: an answer with a headline; one without, which is kept; an old file, which is still read and not sent again;
+- [x] Tests: an answer with a headline; one without, which is kept; an old file, which is still read and not sent again;
       a list of what was left undone that doesn't swallow the headline
 - [ ] Estimate, then ask for approval to send the trial: 20 sessions without a summary, in a trial home outside the
       repository. Four have no title, four share one, four have a single word, and eight have a fuller title. None ran

@@ -50,6 +50,10 @@ Give:
   out if it was done, dropped or overtaken. Don't list checks that nobody asked for, doubts of your
   own, or things that the transcript merely doesn't say. Often nothing is left open, and then the
   list is empty.
+- headline: a name for the session, to tell it apart in a list of hundreds, in four to ten words. Say
+  what was worked on and what was done, such as "Add a CSV export to the tide tables". If there
+  were several pieces of work, name the largest, or the largest two. Use only what the parts above
+  say. Don't end it with a full stop.
 
 Say only what the transcript shows. If it doesn't show how something ended, write "Not clear from
 the transcript" in the outcome instead of guessing. Keep what was planned or proposed apart from what
@@ -66,10 +70,12 @@ OUTCOME: ...
 DECISIONS:
 - ...
 UNDONE:
-- ..."""
+- ...
+HEADLINE: ..."""
 
 FORM = re.compile(
-    r"GOAL:(?P<goal>.*)^OUTCOME:(?P<outcome>.*)^DECISIONS:(?P<decisions>.*)^UNDONE:(?P<undone>.*)",
+    r"GOAL:(?P<goal>.*)^OUTCOME:(?P<outcome>.*)^DECISIONS:(?P<decisions>.*)^UNDONE:(?P<undone>.*?)"
+    r"(?:^HEADLINE:(?P<headline>.*))?",
     re.DOTALL | re.MULTILINE,
 )
 
@@ -152,13 +158,17 @@ def items(text: str) -> tuple[str, ...]:
 
 
 def accept(session: Session, model: str, answer: str) -> Summary:
-    """The summary in an answer. Raises ValueError unless every part is there."""
+    """The summary in an answer. Raises ValueError unless every part but the headline is there.
+
+    One without a headline is kept, as it has been paid for and the rest is whole.
+    """
     form = FORM.fullmatch(answer.strip())
     if not form:
         raise ValueError("the summary came back in the wrong form")
     goal, outcome = (" ".join(form[part].split()) for part in ("goal", "outcome"))
     if not (goal and outcome):
         raise ValueError("the summary came back without a goal or an outcome")
+    headline, *_ = (form["headline"] or "").strip().splitlines() or [""]
     now = f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}"
     return Summary(
         session=session.id,
@@ -169,6 +179,7 @@ def accept(session: Session, model: str, answer: str) -> Summary:
         outcome=outcome,
         decisions=items(form["decisions"]),
         undone=items(form["undone"]),
+        headline=" ".join(headline.split()),
     )
 
 

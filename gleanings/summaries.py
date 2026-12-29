@@ -33,6 +33,7 @@ class Summary:
     outcome: str
     decisions: tuple[str, ...]
     undone: tuple[str, ...]
+    headline: str = ""  # empty if the answer had none, or was written before they were asked for
 
 
 class Unread(NamedTuple):
