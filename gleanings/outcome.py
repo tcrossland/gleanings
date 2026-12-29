@@ -1,8 +1,10 @@
 """What a command did, and what it has to say about it."""
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,33 @@ class Outcome:
 def visible(text: str) -> str:
     """Text without the control characters that a terminal would obey."""
     return "".join(c if c.isprintable() else " " for c in text)
+
+
+class Style(NamedTuple):
+    """How to pick out parts of the output, as codes that a terminal obeys. Empty ones do nothing.
+
+    Codes go on last, once text has been through visible and been wrapped or cut. So nothing in a
+    transcript can add its own, and they don't count towards a line's width.
+    """
+
+    project: str = ""  # the heading above a project's sessions
+    heading: str = ""  # the line that names a session or a speaker
+    match: str = ""  # a word that was searched for
+
+
+PLAIN = Style()
+# Bold and underlined, bold, and bold red: red can be read on a light background and on a dark one.
+HIGHLIGHTED = Style(project="1;4", heading="1", match="1;31")
+
+
+def style_for(terminal: bool, environment: Mapping[str, str]) -> Style:
+    """The style for output that goes to a terminal, or elsewhere."""
+    plain = environment.get("NO_COLOR") or environment.get("TERM") == "dumb"
+    return HIGHLIGHTED if terminal and not plain else PLAIN
+
+
+def styled(code: str, text: str) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if code and text else text
 
 
 def dollars(amount: float) -> str:

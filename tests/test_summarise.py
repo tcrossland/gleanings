@@ -287,6 +287,10 @@ class SummariseTest(Sandbox):
         self.assertIn("Use tusks", self.run_command("search", "tusks")[1])
         self.assertEqual(self.rows("SELECT count(*) FROM summaries"), [(1,)])
 
+    def test_name_of_a_new_summary_is_highlighted_in_a_terminal(self) -> None:
+        out = self.in_terminal("summarise", OWN, "--yes", PATH=str(self.tools))
+        self.assertTrue(out.startswith("\x1b[1m2026-01-01  (no title)\x1b[0m\n"), out)
+
     def test_choosing_sessions(self) -> None:
         self.add_other()
         self.assertIn("1 session(s)", self.summarise("--project", "OTHER"))

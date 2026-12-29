@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from gleanings.archive import copy_path
 from gleanings.listing import indented, own_folder
-from gleanings.outcome import dollars, shorten, visible
+from gleanings.outcome import PLAIN, Style, dollars, shorten, styled, visible
 from gleanings.search import names
 from gleanings.summaries import (
     SAID,
@@ -189,26 +189,32 @@ def summarised(record: Record) -> list[str]:
     return [*as_text(record.summary).splitlines(), *stale]
 
 
-def exchanges(said: Sequence[Said]) -> list[str]:
+def clean(text: str) -> str:
+    """Text as visible has it, but with its lines and tabs kept."""
+    return "\n".join("\t".join(map(visible, line.split("\t"))) for line in text.split("\n"))
+
+
+def exchanges(said: Sequence[Said], style: Style) -> list[str]:
     """What was said, with a heading wherever the speaker changes. It isn't wrapped, so that code can
     be copied."""
     found = []
     for who, group in groupby(said, key=lambda one: one.who):
         turn = tuple(group)
         text = "\n\n".join(one.text.strip("\n") for one in turn)
-        found.append(f"{minute(turn[0].time)}  {who}\n\n{text}")
+        heading = styled(style.heading, clean(f"{minute(turn[0].time)}  {who}"))
+        found.append(f"{heading}\n\n{clean(text)}")
     return found
 
 
-def describe_session(record: Record, source: Path, archive: Path, width: int) -> str:
+def describe_session(
+    record: Record, source: Path, archive: Path, width: int, style: Style = PLAIN
+) -> str:
     name, *_ = names(record.title, record.summary.headline if record.summary else "")
+    heading = styled(style.heading, clean(f"{record.ended[:10]}  {name}"))
     parts = (
-        "\n".join(
-            (f"{record.ended[:10]}  {name}", *(indented(one, width) for one in details(record)))
-        ),
+        "\n".join((heading, *(indented(one, width) for one in details(record)))),
         "\n".join(indented(line, width) for line in summarised(record)),
-        *(exchanges(record.said) or ["Nothing was said in it."]),
-        resume(record, source, archive),
+        *(exchanges(record.said, style) or ["Nothing was said in it."]),
+        clean(resume(record, source, archive)),
     )
-    lines = "\n\n".join(parts).split("\n")
-    return "\n".join("\t".join(map(visible, line.split("\t"))) for line in lines)
+    return "\n\n".join(parts)

@@ -46,10 +46,16 @@ FROM found JOIN sessions s ON s.id = found.session LEFT JOIN summaries y ON y.se
 WHERE {CHOSEN}
 GROUP BY s.id ORDER BY best, s.id LIMIT :page
 """
+START, END = "\x02", "\x03"  # what SQLite puts round each match
 QUOTE = """
-SELECT snippet(passages_index, 0, '', '', '…', :length) FROM passages_index
+SELECT snippet(passages_index, 0, :start, :end, '…', :length) FROM passages_index
 WHERE passages_index MATCH :query AND rowid = :passage
 """
+
+
+class Part(NamedTuple):
+    text: str
+    matched: bool
 
 
 class Result(NamedTuple):
@@ -59,7 +65,7 @@ class Result(NamedTuple):
     headline: str  # empty if it has none
     out_of_date: bool  # the session has gone on since the headline was written
     directory: str
-    extract: str
+    extract: tuple[Part, ...]
 
 
 class Match(NamedTuple):
@@ -121,6 +127,24 @@ def one_line(text: str | None) -> str:
     return " ".join(visible(text or "").split())
 
 
+def as_parts(marked: str) -> tuple[Part, ...]:
+    """Text on one line, as one_line has it, split where a match starts or ends.
+
+    A mark that was in the text already only changes what is picked out.
+    """
+    parts: list[Part] = []
+    for mark, text in re.findall(f"([{START}{END}]|^)([^{START}{END}]*)", marked):
+        line = re.sub(" +", " ", visible(text))
+        if not parts or parts[-1].text.endswith(" "):
+            line = line.removeprefix(" ")
+        if line:
+            parts.append(Part(line, mark == START))
+    if parts:
+        *rest, last = parts
+        parts = [*rest, *([Part(end, last.matched)] if (end := last.text.rstrip(" ")) else [])]
+    return tuple(parts)
+
+
 def names(title: str, headline: str) -> tuple[str, ...]:
     """What to call a session: its headline if it has one, then a line for its title if that differs.
 
@@ -150,7 +174,8 @@ def search(
     results = []
     for session, ended, title, headline, out_of_date, directory, passage, _ in found:
         (extract,) = database.execute(
-            QUOTE, {"query": query, "passage": passage, "length": EXTRACT}
+            QUOTE,
+            {"query": query, "passage": passage, "length": EXTRACT, "start": START, "end": END},
         ).fetchone()
         results.append(
             Result(
@@ -160,7 +185,7 @@ def search(
                 one_line(headline),
                 bool(headline and out_of_date),
                 one_line(directory),
-                one_line(extract),
+                as_parts(extract or ""),
             )
         )
     return results

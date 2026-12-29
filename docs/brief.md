@@ -31,6 +31,8 @@ outside Python's standard library.
 | `summarise <session>` | Writes a summary of one session, or of those matching `--project`, `--since` and `--until` |
 | `ls` | Prints one line for each session, with `--project`, `--since` and `--until` filters; `-l` prints the summaries instead, by project, and `-ll` adds decisions and what was left undone |
 
+In a terminal, names, headings and the words searched for are highlighted. Elsewhere the output is plain.
+
 Anything else is a query: the database opens in plain `sqlite3`, and its tables are documented in
 `gleanings/database.py`.
 

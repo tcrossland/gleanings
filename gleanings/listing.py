@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from gleanings.ids import enough
-from gleanings.outcome import shorten, visible
+from gleanings.outcome import PLAIN, Style, shorten, styled, visible
 from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
@@ -168,23 +168,27 @@ def indented(line: str, width: int) -> str:
     )
 
 
-def describe_entry(entry: Entry, full: bool, width: int) -> str:
+def describe_entry(entry: Entry, full: bool, width: int, style: Style) -> str:
     name, *below = names(entry.title, entry.summary.headline)
     lines = (*below, entry.session, *body(entry, full))
-    return "\n".join((f"{entry.ended[:10]}  {name}", *(indented(line, width) for line in lines)))
+    heading = styled(style.heading, f"{entry.ended[:10]}  {name}")
+    return "\n".join((heading, *(indented(line, width) for line in lines)))
 
 
 def counted(number: int, one: str, several: str) -> str:
     return f"{number} {one if number == 1 else several}"
 
 
-def describe_project(project: Project, full: bool, width: int) -> str:
+def describe_project(project: Project, full: bool, width: int, style: Style) -> str:
     first, last = (project.entries[at].ended[:10] for at in (0, -1))
     days = first if first == last else f"{first} to {last}"
     number = counted(len(project.entries), "summary", "summaries")
     heading = f"{one_line(shorten(project.name))}: {number}, {days}"
     return "\n\n".join(
-        (heading, *(describe_entry(entry, full, width) for entry in project.entries))
+        (
+            styled(style.project, heading),
+            *(describe_entry(entry, full, width, style) for entry in project.entries),
+        )
     )
 
 
@@ -266,6 +270,6 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
     return "\n\n".join(filter(None, (fitted, totals(listing))))
 
 
-def describe_all(listing: Listing, full: bool, width: int) -> str:
-    projects = (describe_project(project, full, width) for project in listing.projects)
+def describe_all(listing: Listing, full: bool, width: int, style: Style = PLAIN) -> str:
+    projects = (describe_project(project, full, width, style) for project in listing.projects)
     return "\n\n".join((*projects, totals(listing)))

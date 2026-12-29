@@ -1,11 +1,17 @@
 """What the tests share: made-up files in a temporary folder, and commands run on them."""
 
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
 import os
+import pty
+import struct
+import subprocess
+import sys
 import tempfile
+import termios
 import unittest
 from pathlib import Path
 
@@ -84,6 +90,31 @@ class Sandbox(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = main(self.with_folders(command, *others))
         return code, out.getvalue(), err.getvalue()
+
+    def in_terminal(self, command: str, *others: str, **environment: str) -> str:
+        """What a command prints in a terminal of 100 columns, where it has to succeed."""
+        ours, theirs = pty.openpty()
+        fcntl.ioctl(theirs, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+        modes = termios.tcgetattr(theirs)
+        modes[1] &= ~termios.OPOST  # or it adds carriage returns, and sometimes one too many
+        termios.tcsetattr(theirs, termios.TCSANOW, modes)
+        dropped = ("NO_COLOR", "COLUMNS")
+        kept = {name: value for name, value in os.environ.items() if name not in dropped}
+        ran = subprocess.Popen(
+            [sys.executable, "-m", "gleanings", *self.with_folders(command, *others)],
+            stdin=subprocess.DEVNULL,
+            stdout=theirs,
+            stderr=theirs,
+            env=kept | {"TERM": "xterm-256color"} | environment,
+        )
+        os.close(theirs)
+        out = b""
+        with contextlib.suppress(OSError):  # which is how Linux says that the other end has closed
+            while block := os.read(ours, 1 << 16):
+                out += block
+        os.close(ours)
+        self.assertEqual(ran.wait(), 0, out)
+        return out.decode()
 
     def refused(self, command: str, *others: str) -> str:
         """What a command says when it refuses to run."""

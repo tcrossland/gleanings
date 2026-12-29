@@ -264,6 +264,14 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
         self.addCleanup(folder.chmod, 0o700)
         self.assertRegex(self.show(), "It isn't clear how to resume it: .*: Permission denied")
 
+    def test_unreadable_folder_is_named_without_control_characters(self) -> None:
+        self.source = self.root / "red\x1b[31m"
+        folder = (self.source / SESSION).parent
+        folder.mkdir(parents=True)
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertRegex(self.show(), r"resume it: .*red \[31m.*: Permission denied")
+
     def test_command_when_the_folder_has_gone(self) -> None:
         self.folder.rmdir()
         self.assertIn("as its own can't be opened:\n", self.show())

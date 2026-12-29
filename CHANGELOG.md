@@ -8,6 +8,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 - `search` and `summarise` take `--until`, as `ls` does.
 - `--since` and `--until` also take `today`, `yesterday`, `7d` or `2w`.
+- In a terminal, names and headings are in bold, and the words that `search` matched in red. `NO_COLOR=1` turns it off.
 
 ### Changed
 

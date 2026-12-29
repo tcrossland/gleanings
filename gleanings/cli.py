@@ -25,7 +25,7 @@ import gleanings
 from gleanings import archive, claude, database
 from gleanings.ids import FEWEST, starting
 from gleanings.listing import describe_all, describe_briefly, list_summaries
-from gleanings.outcome import Outcome, dollars, shorten, visible
+from gleanings.outcome import PLAIN, Outcome, Style, dollars, shorten, style_for, styled, visible
 from gleanings.search import Result, names, one_line, search
 from gleanings.selection import as_day
 from gleanings.showing import describe_session, find_session
@@ -118,11 +118,15 @@ def chosen(options: argparse.Namespace) -> tuple[str, date, date]:
     return options.project, options.since, options.until
 
 
-def describe(result: Result) -> str:
+def describe(result: Result, style: Style) -> str:
     name, *below = names(result.title, result.headline)
     stale = "Headline out of date: the session has gone on since." if result.out_of_date else ""
-    lines = (*below, stale, shorten(result.directory), result.extract, visible(result.session))
-    return "\n    ".join((f"{result.day}  {name}", *filter(None, lines)))
+    extract = "".join(
+        styled(style.match if part.matched else "", part.text) for part in result.extract
+    )
+    lines = (*below, stale, shorten(result.directory), extract, visible(result.session))
+    heading = styled(style.heading, f"{result.day}  {name}")
+    return "\n    ".join((heading, *filter(None, lines)))
 
 
 def run_harvest(options: argparse.Namespace) -> int:
@@ -142,15 +146,17 @@ def run_search(options: argparse.Namespace) -> int:
             results = search(opened, " ".join(options.words), *filters)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
-    print("\n\n".join(map(describe, results)) or "nothing found")
+    style = own_style()
+    print("\n\n".join(describe(result, style) for result in results) or "nothing found")
     return 0 if results else 1
 
 
-def show_summary(session: Session, summary: Summary) -> None:
+def show_summary(session: Session, summary: Summary, style: Style = PLAIN) -> None:
     lines = [visible(line) for line in as_text(summary).splitlines()]
     name, *below = names(session.title, summary.headline)
+    heading = styled(style.heading, f"{session.day}  {name}")
     print(
-        "\n    ".join((f"{session.day}  {name}", *below, visible(session.id), *lines)),
+        "\n    ".join((heading, *below, visible(session.id), *lines)),
         end="\n\n",
         flush=True,
     )
@@ -230,7 +236,7 @@ def run_summarise(options: argparse.Namespace) -> int:
     needed = (*planned.needed, *(session for session, _ in redone))
     if options.sessions:
         for session, summary in current:
-            show_summary(session, summary)
+            show_summary(session, summary, own_style())
     already = Counter(
         {"already up to date": len(current), "with nothing to summarise": planned.empty}
     )
@@ -256,7 +262,7 @@ def send(
         for result in results:
             costs.append(result.cost)
             if result.summary:
-                show_summary(result.session, result.summary)
+                show_summary(result.session, result.summary, own_style())
             else:
                 problem = one_line(result.problem)
                 kept = "; its old summary is kept" if result.session.id in replaced else ""
@@ -284,6 +290,11 @@ def print_long(text: str) -> None:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
+def own_style() -> Style:
+    """The style for what is printed now."""
+    return style_for(sys.stdout.isatty(), os.environ)
+
+
 def width() -> int:
     """How many columns to wrap text to."""
     return max(NARROWEST, min(shutil.get_terminal_size((WIDEST, 24)).columns, WIDEST))
@@ -306,7 +317,7 @@ def run_list(options: argparse.Namespace) -> int:
         print_long(describe_briefly(listing, shutil.get_terminal_size((0, 0)).columns or None))
         listed = listing.projects or listing.missing or listing.empty
     else:
-        print_long(describe_all(listing, options.long > 1, width()))
+        print_long(describe_all(listing, options.long > 1, width(), own_style()))
         listed = listing.projects
     return 0 if listed and not listing.unread else 1
 
@@ -322,7 +333,7 @@ def run_show(options: argparse.Namespace) -> int:
         raise Refused(f"no such session: {options.session}")
     for line in record.unread:
         print(visible(line), file=sys.stderr)
-    print_long(describe_session(record, options.source, copies, width()))
+    print_long(describe_session(record, options.source, copies, width(), own_style()))
     return 1 if record.unread else 0
 
 

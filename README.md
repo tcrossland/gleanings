@@ -74,6 +74,9 @@ A day can be a date such as `2026-01-31`, `today`, `yesterday`, or a number of d
 in UTC, so a session late in the evening can show the day before or after, and `today` can be yesterday or tomorrow
 where you are.
 
+In a terminal, the words that matched are in red. Names and headings are in bold, here and in `summarise`, `ls -l` and
+`show`. Output that goes to a file or another program is plain. For plain output in a terminal too, set `NO_COLOR=1`.
+
 ## Summarise
 
 ```bash
