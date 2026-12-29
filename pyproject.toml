@@ -1,0 +1,18 @@
+[project]
+name = "gleanings"
+version = "0.0.0" # nothing has been released yet
+description = "Keep Claude Code sessions after their transcripts expire."
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [] # the standard library only: see CLAUDE.md
+
+[project.scripts]
+gleanings = "gleanings.cli:main"
+
+[build-system]
+# uv_build: MIT OR Apache-2.0. Used to build the package, and not installed with it.
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = "" # the package is ./gleanings, not ./src/gleanings

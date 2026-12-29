@@ -12,17 +12,26 @@ Python's standard library (and Claude Code, for summaries), and it never changes
 
 ## Use
 
-It needs macOS or Linux and Python 3.15 or later. It has been run on macOS only. From this folder:
+It needs macOS or Linux and Python 3.15 or later. It has been run on macOS only. With
+[uv](https://docs.astral.sh/uv/), install the `gleanings` command from this folder:
 
 ```bash
-python3.15 -m gleanings harvest
+uv tool install "git+file://$PWD@main"
+```
+
+It then runs from any folder. It is built from what is committed on `main`, so unfinished work in this folder never runs
+on your archive. When `main` has changed, `uv tool upgrade gleanings` brings the command up to date. To run what is in
+the folder as it stands, without installing it, use `python3.15 -m gleanings` here in place of `gleanings`.
+
+```bash
+gleanings harvest
 ```
 
 copies new and changed transcripts to `~/.local/share/gleanings/archive`. Run it again at any time: it skips files
 that haven't changed.
 
 ```bash
-python3.15 -m gleanings check
+gleanings check
 ```
 
 compares every transcript with its copy, byte by byte, and lists any that aren't safely archived. It exits with 0 only
@@ -45,7 +54,7 @@ holds exact copies. Only your user account can read it, but it isn't encrypted.
 ## Search
 
 ```bash
-python3.15 -m gleanings search walrus census --project zoo --since 2026-01-01
+gleanings search walrus census --project zoo --since 2026-01-01
 ```
 
 This lists up to ten sessions, best match first, with the date, title, directory, a matching extract and the session's
@@ -61,7 +70,7 @@ Dates are in UTC, so a session late in the evening can show the day before or af
 ## Summarise
 
 ```bash
-python3.15 -m gleanings summarise --project zoo --since 2026-01-01
+gleanings summarise --project zoo --since 2026-01-01
 ```
 
 says how many sessions match and roughly what summarising them would cost, and sends nothing. Add `--yes` to go ahead.
@@ -92,7 +101,7 @@ file first.
 ## List summaries
 
 ```bash
-python3.15 -m gleanings list --project zoo --since 2026-01-01 --until 2026-01-31
+gleanings list --project zoo --since 2026-01-01 --until 2026-01-31
 ```
 
 prints the summaries that sessions already have, grouped by project, oldest first, and says how many matching sessions

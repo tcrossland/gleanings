@@ -3,9 +3,25 @@
 import contextlib
 import fcntl
 import io
+import pkgutil
+import tomllib
+import unittest
+from pathlib import Path
 
 from gleanings.cli import main
 from tests.support import SESSION, Sandbox, snapshot
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self) -> None:
+        text = (Path(__file__).parent.parent / "pyproject.toml").read_text()
+        self.project = tomllib.loads(text)["project"]
+
+    def test_installed_command_runs_main(self) -> None:
+        self.assertIs(pkgutil.resolve_name(self.project["scripts"]["gleanings"]), main)
+
+    def test_nothing_else_is_installed(self) -> None:
+        self.assertEqual(self.project["dependencies"], [])
 
 
 class CommandTest(Sandbox):
