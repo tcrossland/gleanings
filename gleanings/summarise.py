@@ -24,7 +24,7 @@ WORKERS = 4  # requests at a time
 
 # In a trial on 2026-12-29, the better model's summaries of the seven sessions longer than this were
 # each better than the default's. Of eight from 280,000 characters up to this, the default's were
-# about as good for five. Nothing shorter was compared.
+# about as good for five. An earlier trial, in docs/plans/archive/compare-models.md, had shorter ones.
 VERY_LONG = 500_000  # characters
 DEFAULT, BETTER = "claude-haiku-5-5", "claude-sonnet-5-6"
 

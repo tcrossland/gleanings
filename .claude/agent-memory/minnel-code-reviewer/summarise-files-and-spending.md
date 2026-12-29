@@ -31,7 +31,7 @@ before citing it. The four below were fixed in 8e27a79 (re-run of 2026-12-29, 00
   `proposal` said to run long sessions with Sonnet "first". With `--again`, the original command run
   next pays for them again and puts Haiku's summary over Sonnet's. Follow printed advice to its end in
   a scratch copy, once with each flag, and patch `VERY_LONG` to make a short session count as long.
-  Values from summary files, such as `model`, also reach `print` there without `visible`.
+  Both that and `model` reaching `print` without `visible` were fixed in f4d7611 (re-run of 2026-12-29).
 
 **Why:** summaries cost money, and `harvest` must keep working before transcripts expire.
 
