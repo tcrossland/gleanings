@@ -6,6 +6,11 @@ Known forms only, so some will be missed. The archive holds everything as it was
 import re
 
 BREAK = r"(?:\s|\\[nr])"  # in text, or as a string in code spells it
+# For a private key: the value of a header line, and what follows the key's first long line. The
+# repeats that end in "+" never give back what they took. Without that, a few lines that look like
+# headers could be divided up in so many ways that a match took for ever.
+VALUE = r"(?:(?!-----BEGIN )[^\n\\])"
+REST = rf"(?:{BREAK}++[\w+/=]++)*+"
 
 # Credentials that can be told by their form, as each provider publishes it.
 FORMS = {
@@ -22,20 +27,21 @@ FORMS = {
     "Slack": r"\b(?:xox[a-z]-[\w.-]{10,}|xapp-[\w-]{10,}|hooks\.slack\.com/services/[\w/]{20,})",
     "Stripe": r"\b(?:[rs]k_(?:live|test)_\w{16,}|whsec_[\w+/=]{16,})",
     "JSON Web Token": r"(?<![\w-])eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]*",
-    # Whole, or cut short: then any header lines, and a long line of the key with what follows it.
-    # The repeats that end in "+" never give back what they took. Without that, a few lines that
-    # look like headers could be divided up in so many ways that a match took for ever.
+    # Whole. Or cut short: any header lines, then a long line of the key and the rest. Or cut short
+    # with its headers and the key all on one line.
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
     r"(?:(?s:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-    rf"|(?:{BREAK}++[\w-]++:[^\n\\]*+)*+{BREAK}*+[\w+/=]{{20,}}+(?:{BREAK}++[\w+/=]++)*+)",
+    rf"|(?:{BREAK}++[\w-]++:{VALUE}*+)*+{BREAK}*+[\w+/=]{{20,}}+{REST}"
+    rf"|\s++[\w-]++:{VALUE}{{0,300}}?\s[\w+/=]{{20,}}+{REST})",
 }
 
 # Credentials that can be told by what is around them, which is kept. Once one is found, all of it
 # up to a space, a quote or a backslash is hidden, since a password can hold any other character.
 CONTEXTS = {
-    # Up to the last "@" before a slash, as a password can hold one. A port before a quote isn't a
-    # password. One with a slash in it, which a URL shouldn't have, is missed.
-    "password in a URL": r"""(?P<url>://[^\s:/@]*:)(?!\d+["'\\])[^\s/]+(?=@)""",
+    # Up to the last "@", as a password can hold one, but not past a slash, a double quote or a
+    # backslash. A URL shouldn't have those in a password, and one that does can be missed. A port
+    # before a quote isn't a password.
+    "password in a URL": r"""(?P<url>://[^\s:/@]*:)(?!\d+["'\\])[^\s/"\\]+(?=@)""",
     "Authorization header": r"(?P<header>\b(?:bearer|basic)\s+)(?=[\w.~+/-]{16})[^\s\"'\\]+",
     # A name for a secret, then a long value with both a letter and a digit in it. To leave code
     # alone, its first 12 characters must be letters, digits or any of "_./+-", so a password with

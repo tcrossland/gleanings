@@ -25,15 +25,30 @@ class MaskingTest(unittest.TestCase):
     def test_key_that_is_cut_short_is_masked_to_its_end(self) -> None:
         start = "-----BEGIN " + "RSA PRIVATE KEY-----"
         lines = ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0123", "", "Q7" * 32, "Q7" * 32]
-        for end in ("\n", "\\n", "\r\n"):
+        for end in ("\n", "\\n", "\r\n", "\r", " "):
             with self.subTest(end):
                 self.assertEqual(mask(end.join([start, *lines])), "[masked]")
+
+    def test_password_in_a_url_does_not_hide_what_follows_the_url(self) -> None:
+        self.assertEqual(
+            mask('{"db":"postgres://u:p@s\'w@host","email":"someone@example.com"}'),
+            '{"db":"postgres://u:[masked]@host","email":"someone@example.com"}',
+        )
 
     def test_awkward_text_is_quick(self) -> None:
         begin = "-----BEGIN PRIVATE KEY-----\n"
         texts = [
             text * (240_000 // len(text))
-            for text in ("token_", "sk-", "eyJ-", "eyJa.", "://a:", begin, begin + "a: b\n")
+            for text in (
+                "token_",
+                "sk-",
+                "eyJ-",
+                "eyJa.",
+                "://a:",
+                begin,
+                begin + "a: b\n",
+                begin + "a:",
+            )
         ]
         texts += [
             begin + line * 5_000 + "end."

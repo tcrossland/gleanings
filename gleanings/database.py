@@ -82,7 +82,9 @@ ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed),
 """
 # A session's cost is a running total, so the highest is taken for the latest. Nothing guarantees
 # that, but no transcript has been seen where it fell. Its description comes from its own transcript,
-# and from the one that ended last if there are several, whichever is loaded first.
+# and from the one that ended last if there are several. The order of loading still decides between
+# two that ended together, between titles when the last has none, and between subagents when the
+# session's own transcript wasn't found.
 ADD_SESSION = """
 INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
