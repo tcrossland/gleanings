@@ -78,17 +78,28 @@ class ArchiveTest(unittest.TestCase):
         self.run_command("check")
         self.assertEqual(snapshot(self.source), before)
 
-    def test_memory_and_symlinks_are_left_out(self) -> None:
+    def test_memory_is_left_out(self) -> None:
         self.write("-made-up-project/memory/note.md", b"note")
         self.write("-made-up-project/session/memory/kept.txt", b"not Claude's memory folder")
         self.write("-made-up-project/.DS_Store", b"x")
-        (self.source / "-made-up-project/link.jsonl").symlink_to(self.source / SESSION)
         files, problems = gleanings.find_files(self.source)
         self.assertEqual(problems, [])
         self.assertEqual(
             [str(file) for file in files],
             [SESSION, "-made-up-project/session/memory/kept.txt"],
         )
+
+    def test_symlinks_are_reported(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "session.jsonl").write_bytes(b"x")
+        (self.source / "-linked-project").symlink_to(elsewhere)
+        (self.source / "-made-up-project/link.jsonl").symlink_to(self.source / SESSION)
+        for command in ("harvest", "check"):
+            code, _, err = self.run_command(command)
+            self.assertEqual(code, 1)
+            self.assertIn("symlink, not followed: -linked-project\n", err)
+            self.assertIn("symlink, not followed: -made-up-project/link.jsonl\n", err)
 
     def test_unchanged_files_are_skipped(self) -> None:
         self.harvest()
@@ -138,6 +149,41 @@ class ArchiveTest(unittest.TestCase):
                 self.assertIn("older copy kept", self.harvest())
                 self.assertEqual(self.copies(), sorted([old, new]))
                 self.assertEqual(self.run_command("check")[0], 0)
+
+    def test_short_read_does_not_replace_a_full_copy(self) -> None:
+        old, compress = (self.source / SESSION).read_bytes(), gleanings.compress
+        self.harvest()
+        self.write(SESSION, old[:100])
+
+        def then_restore(*arguments):
+            result = compress(*arguments)
+            self.write(SESSION, old)
+            return result
+
+        with mock.patch.object(gleanings, "compress", then_restore):
+            self.assertIn("older copy kept", self.harvest())
+        self.assertEqual(self.copies(), sorted([old, old[:100]]))
+
+    def test_file_cut_short_while_read_is_reported(self) -> None:
+        with (self.source / SESSION).open("rb") as file, self.assertRaisesRegex(OSError, "shorter"):
+            gleanings.compress(file, 10**6, self.root / "copy")
+
+    def test_damaged_copy_is_set_aside_and_named_as_such(self) -> None:
+        self.harvest()
+        whole = self.copy().read_bytes()
+        broken = whole[:-6] + bytes([whole[-6] ^ 1]) + whole[-5:]
+        self.copy().write_bytes(broken)
+        longer = (self.source / SESSION).read_bytes() + b"more\n"
+        self.write(SESSION, longer)
+        self.assertIn("damaged copy set aside", self.harvest())
+        self.assertEqual(self.restored(self.copy()), longer)
+        (aside,) = self.archive.rglob("*.damaged-*.zst")
+        self.assertEqual(aside.read_bytes(), broken)
+        code, out, err = self.run_command("check")
+        self.assertEqual((code, out), (1, "1 good\n"))
+        self.assertTrue(err.startswith("damaged copy, set aside by harvest: "), err)
+        aside.unlink()
+        self.assertEqual(self.run_command("check")[0], 0)
 
     def test_two_rewrites_in_one_second_keep_both(self) -> None:
         versions = [b"first", b"second", b"third"]
@@ -219,12 +265,25 @@ class ArchiveTest(unittest.TestCase):
 
     def test_unreadable_folder_is_reported(self) -> None:
         folder = self.write("-closed/session.jsonl", b"x").parent
+        self.addCleanup(folder.chmod, 0o700)
+        for mode in (0o000, 0o600):  # can't be listed; can be listed but not entered
+            folder.chmod(mode)
+            for command in ("harvest", "check"):
+                with self.subTest(command, mode=oct(mode)):
+                    code, _, err = self.run_command(command)
+                    self.assertEqual(code, 1)
+                    self.assertIn("unreadable (Permission denied)", err)
+
+    def test_unreadable_archive_folder_is_reported(self) -> None:
+        self.write("-other/session.jsonl", b"x")
+        self.harvest()
+        (self.source / "-other/session.jsonl").unlink()
+        folder = self.archive / "-other"
         folder.chmod(0)
         self.addCleanup(folder.chmod, 0o700)
-        for command in ("harvest", "check"):
-            code, _, err = self.run_command(command)
-            self.assertEqual(code, 1)
-            self.assertIn("unreadable: ", err)
+        code, _, err = self.run_command("check")
+        self.assertEqual(code, 1)
+        self.assertIn("in the archive, unreadable (Permission denied)", err)
 
     def test_file_that_grows_while_read_is_not_marked_current(self) -> None:
         path = self.source / SESSION
@@ -256,6 +315,15 @@ class ArchiveTest(unittest.TestCase):
             with self.subTest(home), self.assertRaises(SystemExit):
                 self.run_command("harvest")
         self.assertEqual(list(self.source.iterdir()), [self.source / "-made-up-project"])
+
+    def test_source_spelt_in_another_case_is_still_the_source(self) -> None:
+        other = self.root / "PROJECTS"
+        if not other.exists():
+            self.skipTest("this file system tells upper case from lower")
+        self.home = other / "home"
+        with self.assertRaises(SystemExit):
+            self.run_command("harvest")
+        self.assertFalse(self.home.exists())
 
     def test_empty_source_does_not_pass(self) -> None:
         (self.source / SESSION).unlink()

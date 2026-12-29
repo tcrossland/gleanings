@@ -1,0 +1,1 @@
+- [Silent omissions and path guards](silent-omissions-and-path-guards.md) — swallowed pathlib errors, text path guards, proofs against live files

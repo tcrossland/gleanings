@@ -2,9 +2,12 @@
 
 Keeps your Claude Code sessions after their transcripts expire.
 
-Claude Code saves each session as a transcript under `~/.claude/projects`. They grow quickly, and Claude Code can be set
-to delete old ones. `gleanings` copies them into a compressed archive first, and tells you when every copy is good. It is
-one Python file with no dependencies, and it never changes a transcript.
+Claude Code saves each session as a transcript under `~/.claude/projects`. By default it deletes a transcript after 30
+days, except for sessions from the desktop app's Code tab, which it keeps at any age. `gleanings` copies them all into a
+compressed archive, and tells you when every copy is good. It is one Python file with no dependencies, and it never
+changes a transcript.
+
+**If you use Claude Code in a terminal, run `harvest` now,** and at least once in every 30 days after that.
 
 Search and summaries are planned: see [the brief](docs/brief.md).
 
@@ -31,8 +34,9 @@ when there are none. A session in use is listed as "grown since harvest".
 ## What is kept
 
 Everything in each project's folder is copied, including subagent transcripts and saved tool output, except Claude's
-`memory` folder, which doesn't expire. If a transcript was rewritten and no longer begins with its old contents, the
-older copy is kept beside the new one, with the date in its name. Nothing is ever deleted from the archive.
+`memory` folder, which doesn't expire. Symlinks aren't followed: both commands name each one they find and exit with 1.
+If a transcript was rewritten and no longer begins with its old contents, the older copy is kept beside the new one,
+with the date in its name. Nothing is ever deleted from the archive.
 
 **The archive is private.** Transcripts hold whatever Claude read or ran, passwords and keys included, and the archive
 holds exact copies. Only your user account can read it, but it isn't encrypted.
@@ -52,13 +56,20 @@ zstd -d --long=27 <copy>.jsonl.zst -o <session>.jsonl
 | Message | What to do |
 | --- | --- |
 | `no copy`, `grown since harvest` | Run `harvest` again |
-| `differs`, `damaged copy` | Run `harvest` again. If the message stays, move that copy out of the archive and harvest once more |
-| `damaged copy`, and the original has gone | Restore the copy from a backup of the archive |
+| `differs` | Rename the copy, for example from `abc.jsonl.zst` to `abc.jsonl.20260101.zst`, and run `harvest`. Both versions are then kept |
+| `damaged copy` | Move that copy out of the archive and run `harvest`, which makes a new one |
+| `damaged copy, set aside by harvest` | A new copy has already been made. Move the damaged one out of the archive |
+| `damaged copy`, and no transcript has its name | Restore the copy from a backup of the archive |
+| `symlink, not followed` | Harvest the folder it points to separately, with `--source` and another `--home` |
 | `unreadable` | Check the permissions of the file or folder named |
 
 ## Let transcripts expire
 
-Only once `check` passes, set an age limit in Claude Code's own settings. Its
-[settings reference](https://code.claude.com/docs/en/settings-reference) describes `cleanupPeriodDays`, and
-`desktopSessionCleanupPeriodDays` for sessions from the desktop app. Run `harvest` more often than the limit you set, or
-sessions will be deleted before they are copied.
+Claude Code's [settings reference](https://code.claude.com/docs/en/settings-reference) describes both limits:
+
+- `cleanupPeriodDays` is the general one, 30 days unless you change it.
+- `desktopSessionCleanupPeriodDays` covers sessions from the desktop app's Code tab, and is off unless you set it. Those
+  transcripts are deleted once they are older than both limits.
+
+Before you set or lower a limit, run `harvest` and then `check`. After that, run `harvest` more often than the shortest
+limit, or sessions will be deleted before they are copied.

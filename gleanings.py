@@ -12,6 +12,7 @@ import argparse
 import fcntl
 import hashlib
 import os
+import stat
 import sys
 from collections import Counter
 from collections.abc import Iterator
@@ -37,27 +38,33 @@ class Damaged(Exception):
     """An archived copy that can't be read back in full."""
 
 
-def find_files(source: Path) -> tuple[list[Path], list[str]]:
-    """Files to archive, relative to source, and the folders that couldn't be read.
+def find_files(root: Path) -> tuple[list[Path], list[str]]:
+    """Every file under root, relative to it, and a line for each thing left out unread.
 
-    Claude's memory folders are left out, since they don't expire. Symlinks aren't followed.
+    Claude's memory folders and .DS_Store files are left out without a line. Symlinks aren't
+    followed, but they are reported, so that nothing is missed in silence.
     """
     files, problems = [], []
 
     def unreadable(error: OSError) -> None:
-        problems.append(f"unreadable: {error.filename}: {error.strerror}")
+        problems.append(f"unreadable ({error.strerror}): {error.filename}")
 
-    for folder, folders, names in os.walk(source, onerror=unreadable):
+    for folder, folders, names in os.walk(root, onerror=unreadable):
         here = Path(folder)
-        if here == source:
-            continue  # only project folders hold sessions
-        if here.parent == source and "memory" in folders:
+        if here.parent == root and "memory" in folders:
             folders.remove("memory")
-        files += [
-            (here / name).relative_to(source)
-            for name in names
-            if name != ".DS_Store" and (here / name).is_file(follow_symlinks=False)
-        ]
+        for path in (here / name for name in folders + names if name != ".DS_Store"):
+            try:
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                continue  # deleted since the folder was listed
+            except OSError as error:
+                unreadable(error)
+                continue
+            if stat.S_ISLNK(mode):
+                problems.append(f"symlink, not followed: {path.relative_to(root)}")
+            elif stat.S_ISREG(mode):
+                files.append(path.relative_to(root))
     return sorted(files), problems
 
 
@@ -131,13 +138,10 @@ def compress(file: BinaryIO, size: int, target: Path) -> bytes:
     return total.digest()
 
 
-def begins_with_copy(file: BinaryIO, copy: Path) -> bool:
-    """Whether file starts with everything in copy. A damaged copy counts as no."""
-    file.seek(0)
-    try:
-        return all(file.read(len(block)) == block for block in read_copy(copy))
-    except Damaged:
-        return False
+def begins_with(new: Path, old: Path) -> bool:
+    """Whether one copy's contents start with everything in another's."""
+    with zstd.open(new, "rb") as file:
+        return all(file.read(len(block)) == block for block in read_copy(old))
 
 
 def set_aside(copy: Path, stamp: str) -> None:
@@ -163,10 +167,15 @@ def copy_file(original: Path, copy: Path, stamp: str) -> str:
             os.utime(temporary, ns=(found.st_atime_ns, found.st_mtime_ns))
             result = "copied"
             if copy.exists():
-                result = "updated"
-                if not begins_with_copy(file, copy):
-                    set_aside(copy, stamp)
-                    result = "rewritten, older copy kept"
+                # Compared with the new copy, not the original, which may have changed since.
+                try:
+                    result = "updated"
+                    if not begins_with(temporary, copy):
+                        set_aside(copy, stamp)
+                        result = "rewritten, older copy kept"
+                except Damaged:
+                    set_aside(copy, f"damaged-{stamp}")
+                    result = "copied again, damaged copy set aside"
             os.replace(temporary, copy)
             return result
         finally:
@@ -193,12 +202,14 @@ def compare(original: Path, copy: Path) -> str:
 
 
 def verify(copy: Path) -> str:
-    """The state of a copy whose original has gone."""
+    """The state of a copy that no original has the name of."""
     try:
         for _ in read_copy(copy):
             pass
     except Damaged as error:
-        return f"damaged copy ({error}), and the original has gone"
+        if ".damaged-" in copy.name:
+            return "damaged copy, set aside by harvest"
+        return f"damaged copy ({error}), and no transcript has its name"
     except OSError as error:
         return f"unreadable ({error.strerror or error})"
     return "good"
@@ -221,17 +232,28 @@ def harvest(source: Path, archive: Path, stamp: str) -> tuple[Counter[str], list
 
 def check(source: Path, archive: Path) -> tuple[Counter[str], list[str]]:
     files, problems = find_files(source)
+    archived, unread = find_files(archive) if archive.exists() else ([], [])
     copies = {copy_path(archive, name) for name in files}
-    orphans = sorted(set(archive.rglob("*.zst")) - copies)
+    orphans = [
+        p for name in archived if name.suffix == ".zst" and (p := archive / name) not in copies
+    ]
     with ThreadPoolExecutor(WORKERS) as pool:
         states = pool.map(lambda name: compare(source / name, copy_path(archive, name)), files)
         found = list(zip(files, states, strict=True))
         kept = list(zip(orphans, pool.map(verify, orphans), strict=True))
+    problems += [f"in the archive, {problem}" for problem in unread]
     problems += [f"{state}: {name}" for name, state in found if state != "good"]
     problems += [f"{state}: {copy.relative_to(archive)}" for copy, state in kept if state != "good"]
     counts = Counter({"good": sum(state == "good" for _, state in found)})
     counts["kept after the original went or changed"] = sum(state == "good" for _, state in kept)
     return counts, sorted(problems)
+
+
+def within(inner: Path, outer: Path) -> bool:
+    """Whether inner is outer or below it, however the two are spelt (case may not matter)."""
+    return outer.exists() and any(
+        path.exists() and path.samefile(outer) for path in (inner, *inner.parents)
+    )
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -246,7 +268,7 @@ def main(arguments: list[str] | None = None) -> int:
     if not source.is_dir():
         parser.error(f"no such folder: {source}")
     for output in (home, archive):
-        if output.is_relative_to(source) or source.is_relative_to(output):
+        if within(output, source) or within(source, output):
             parser.error(f"{output} and {source} must not be inside one another")
 
     if options.command == "check":

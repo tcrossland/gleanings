@@ -157,6 +157,22 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - Still to do: `claude --resume` on a restored transcript, which the user checks.
 - 2026-12-29, Stage 1 — checks run on e8ecf44: `python3.15 -m unittest`, 21 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29 — review: thorough, b641b21..9c66bde, 156 s, 67,628 tokens, 1 Critical, 6 Warnings, 3 Suggestions. The
+  `/code-review high` before it ran in the main session, so its time and tokens weren't measured.
+  - Critical · gleanings.py · a short read could replace a complete older copy
+  - Warning · gleanings.py · files that can't be examined were left out in silence
+  - Warning · gleanings.py · a `--home` spelt in another case got past the source-folder guard
+  - Warning · gleanings.py · a damaged copy set aside failed `check` with the wrong reason
+  - Warning · gleanings.py · symlinks were skipped in silence
+  - Warning · gleanings.py · archive folders that can't be read were skipped in silence
+  - Warning · README.md · implied that nothing expires until a limit is set
+  - Suggestion · README.md · advice for `differs` moved good history out of the archive
+  - Suggestion · gleanings.py · the short-read error had no test
+  - Suggestion · CLAUDE.md · the template's opening comment is left over
+- 2026-12-29, Stage 1 — symlinks are now reported and make both commands exit with 1, and files directly under the source
+  folder are copied too. The tool is 294 lines, which leaves about 200 for stages 2 and 3.
+- 2026-12-29, Stage 1 — after the fixes, on 8,420 real files: a full harvest took 9.4 seconds, `check` 5.6 seconds with
+  every copy good, and a harvest with nothing new 0.8 seconds. The source folder was unchanged.
 
 ## Decisions
 
