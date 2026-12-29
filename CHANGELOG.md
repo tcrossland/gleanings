@@ -7,6 +7,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 ### Added
 
 - `rm` deletes sessions for good, from the archive and from Claude Code's own folder. It only lists them without `--yes`, `-f` or `-i`.
+- `summarise --digest` writes one account of a period from its summaries: what may still be open, and what was done in each project.
 - `ls` and `show` give the size of each session's transcript.
 
 ## [0.2.0] - 2026-12-29

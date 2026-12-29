@@ -14,7 +14,7 @@ from unittest import mock
 from gleanings import claude, summarise
 from gleanings.summaries import Summary, fingerprint
 from gleanings.summarise import Session, accept, items
-from tests.support import OWN, SESSION, Sandbox, record, snapshot
+from tests.support import OWN, SESSION, WithClaude, record, reply, snapshot
 
 OTHER = "22222222-2222-2222-2222-222222222222"
 
@@ -25,33 +25,9 @@ def answer(
     return f"GOAL: {goal}\nOUTCOME: Counted\nDECISIONS:\n{decisions}\nUNDONE:\n{undone}"
 
 
-# Notes how it was run, then prints what the test left for it, chosen by a word in the text.
-STAND_IN = """#!{python}
-import json, os, pathlib, sys
-here = pathlib.Path(__file__).parent
-text = sys.stdin.read()
-run = dict(arguments=sys.argv[1:], text=text, folder=os.listdir(), environment=dict(os.environ))
-(here / f"run-{{os.getpid()}}.json").write_text(json.dumps(run))
-replies = json.loads((here / "replies.json").read_text())
-print(next((reply for word, reply in replies.items() if word in text), "no reply for this"))
-"""
-
-
-def reply(text: str, failed: bool = False) -> str:
-    return json.dumps({"is_error": failed, "total_cost_usd": 0.02, "result": text})
-
-
-class SummariseTest(Sandbox):
+class SummariseTest(WithClaude):
     def setUp(self) -> None:
         super().setUp()
-        self.tools = self.root / "tools"
-        self.tools.mkdir()
-        stand_in = self.tools / "claude"
-        stand_in.write_text(STAND_IN.format(python=sys.executable))
-        stand_in.chmod(0o755)
-        change = mock.patch.dict(os.environ, PATH=str(self.tools))
-        change.start()
-        self.addCleanup(change.stop)
         self.replies(walrus=reply(answer()))
         self.transcript(
             record("user", "a", "how many walruses? the walrus key is sk-ant-api03-" + "x" * 95),
@@ -60,12 +36,6 @@ class SummariseTest(Sandbox):
             record("assistant", "dddd", [{"type": "text", "text": "aside"}], agentId="helper"),
         )
         self.harvest()
-
-    def replies(self, **by_word: str) -> None:
-        (self.tools / "replies.json").write_text(json.dumps(by_word))
-
-    def runs(self) -> list[dict]:
-        return [json.loads(path.read_text()) for path in self.tools.glob("run-*.json")]
 
     def rows(self, query: str) -> list[tuple]:
         with closing(sqlite3.connect(self.home / "gleanings.db")) as database:

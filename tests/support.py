@@ -154,3 +154,40 @@ class Sandbox(unittest.TestCase):
         room = size - len(contents) - len(filler % b"")
         if room >= 0:
             self.write(str(path.relative_to(self.source)), contents + filler % (b" " * room))
+
+
+# Notes how it was run, then prints what the test left for it, chosen by a word in the text.
+STAND_IN = """#!{python}
+import json, os, pathlib, sys
+here = pathlib.Path(__file__).parent
+text = sys.stdin.read()
+run = dict(arguments=sys.argv[1:], text=text, folder=os.listdir(), environment=dict(os.environ))
+(here / f"run-{{os.getpid()}}.json").write_text(json.dumps(run))
+replies = json.loads((here / "replies.json").read_text())
+print(next((reply for word, reply in replies.items() if word in text), "no reply for this"))
+"""
+
+
+def reply(text: str, failed: bool = False) -> str:
+    return json.dumps({"is_error": failed, "total_cost_usd": 0.02, "result": text})
+
+
+class WithClaude(Sandbox):
+    """With a stand-in for the claude command, so that nothing is sent."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tools = self.root / "tools"
+        self.tools.mkdir()
+        stand_in = self.tools / "claude"
+        stand_in.write_text(STAND_IN.format(python=sys.executable))
+        stand_in.chmod(0o755)
+        change = mock.patch.dict(os.environ, PATH=str(self.tools))
+        change.start()
+        self.addCleanup(change.stop)
+
+    def replies(self, **by_word: str) -> None:
+        (self.tools / "replies.json").write_text(json.dumps(by_word))
+
+    def runs(self) -> list[dict]:
+        return [json.loads(path.read_text()) for path in self.tools.glob("run-*.json")]

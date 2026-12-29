@@ -4,7 +4,8 @@ harvest   copy new and changed transcripts, compressed, into an archive, and loa
           into a database
 check     compare every transcript with its copy, byte by byte
 search    find sessions by the words in their prompts, replies, commands and summaries
-summarise write a summary of a session with a Claude model, which costs money
+summarise write a summary of a session with a Claude model, which costs money; with --digest, one
+          account of many sessions from their summaries
 ls        list sessions, one line for each, or their summaries by project (list is the same)
 show      print one session in full, and the command that resumes it
 rm        delete sessions for good, here and in Claude Code's own folder; without -i or --yes, only
@@ -26,9 +27,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import gleanings
-from gleanings import archive, claude, database, removing
+from gleanings import archive, claude, database, digest, removing
 from gleanings.ids import FEWEST, fitting, starting
-from gleanings.listing import describe_all, describe_briefly, list_summaries
+from gleanings.listing import Listing, counted, describe_all, describe_briefly, list_summaries
 from gleanings.outcome import Outcome, Style, dollars, shorten, style_for, styled, visible
 from gleanings.search import Result, names, one_line, search
 from gleanings.selection import as_day
@@ -245,6 +246,8 @@ def whole_id(found: Sequence[str], given: str) -> str:
 
 
 def run_summarise(options: argparse.Namespace) -> int:
+    if options.digest:
+        return run_digest(options)
     if not (options.yes and options.home.is_dir()):
         return summarise_chosen(options)
     os.umask(0o077)  # as in harvest
@@ -253,7 +256,65 @@ def run_summarise(options: argparse.Namespace) -> int:
         return summarise_chosen(options)
 
 
+def run_digest(options: argparse.Namespace) -> int:
+    """Print one account of the sessions chosen, from their summaries. Nothing is saved."""
+    if options.sessions or options.again:
+        raise Refused("--digest takes --project, --since and --until, not ids or --again")
+    filters, model = chosen(options), options.model or digest.WRITER
+    if filters == ("", date.min, date.max):
+        raise Refused("say which sessions: give --project, --since or --until")
+    listing = read_listing(options.home, filters)
+    for line in listing.unread:
+        print(visible(line), file=sys.stderr)
+    if not listing.projects:
+        print(digest.gaps(listing))
+        return 1
+    if not options.yes:
+        print(digest_proposal(listing, model))
+        return 1 if listing.unread else 0
+    need_claude()
+    reply = claude.ask(model, digest.INSTRUCTIONS, digest.describe_sources(listing))
+    cost = "not known" if reply.cost is None else dollars(reply.cost)
+    print(f"cost, as claude reports it: {cost}", file=sys.stderr)
+    if reply.answer is None:
+        print(f"no digest: {one_line(reply.problem)}", file=sys.stderr)
+        return 1
+    try:
+        parts = digest.accept(reply.answer, listing)
+    except ValueError as error:  # it has been paid for, and can still be read
+        print(
+            f"the digest came back in the wrong form, so here it is as it came: {error}",
+            file=sys.stderr,
+        )
+        print_long("\n".join(visible(line) for line in reply.answer.splitlines()))
+        return 1
+    print_long(digest.describe_digest(parts, listing, width(), own_style()))
+    return 1 if listing.unread else 0
+
+
+def digest_proposal(listing: Listing, model: str) -> str:
+    """What going ahead with a digest would send and cost."""
+    number = counted(sum(len(one.entries) for one in listing.projects), "summary", "summaries")
+    sent = (
+        f"This would send {number} to Anthropic, with their sessions' names, dates and folders but "
+        f"no transcripts, for {model} to write one digest from."
+    )
+    cost = (
+        f"Estimated cost: {dollars(digest.estimate(model, listing))}, at list prices read on "
+        f"{claude.PRICES_READ}. A request that is refused or fails may still be charged."
+    )
+    return "\n".join(
+        (sent, digest.gaps(listing), cost, "Nothing has been sent. Add --yes to go ahead.")
+    )
+
+
+def need_claude() -> None:
+    if not shutil.which(claude.COMMAND):
+        raise Refused(f"the {claude.COMMAND} command isn't installed, or isn't on the PATH")
+
+
 def summarise_chosen(options: argparse.Namespace) -> int:
+    model = options.model or DEFAULT
     if options.again and not options.sessions:  # a second try would pay for every one again
         raise Refused("--again needs the ids of the sessions to summarise again")
     filters = chosen(options)
@@ -284,12 +345,11 @@ def summarise_chosen(options: argparse.Namespace) -> int:
         return report(Outcome(already))
     if not options.yes:
         replacing = [summary for _, summary in redone]
-        print(proposal(needed, replacing, options.model, options.again))
+        print(proposal(needed, replacing, model, options.again))
         return report(Outcome(already)) if already.total() else 0
-    if not shutil.which(claude.COMMAND):
-        raise Refused(f"the {claude.COMMAND} command isn't installed, or isn't on the PATH")
+    need_claude()
     replaced = {session.id for session, _ in redone}
-    return report(Outcome(already) + send(needed, replaced, copies, path, options.model))
+    return report(Outcome(already) + send(needed, replaced, copies, path, model))
 
 
 def send(
@@ -341,13 +401,16 @@ def width() -> int:
     return max(NARROWEST, min(shutil.get_terminal_size((WIDEST, 24)).columns, WIDEST))
 
 
-def run_list(options: argparse.Namespace) -> int:
-    filters, copies = chosen(options), (options.home / "archive").resolve()
+def read_listing(home: Path, filters: tuple[str, date, date]) -> Listing:
     try:
-        with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            listing = list_summaries(opened, copies, *filters)
+        with closing(database.open_to_read(home / "gleanings.db")) as opened:
+            return list_summaries(opened, (home / "archive").resolve(), *filters)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
+
+
+def run_list(options: argparse.Namespace) -> int:
+    listing = read_listing(options.home, chosen(options))
     for line in listing.unread:
         print(visible(line), file=sys.stderr)
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
@@ -621,8 +684,13 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     writer.add_argument(
         "--model",
         choices=claude.PRICES,
-        default=DEFAULT,
-        help="default: %(default)s",
+        help=f"default: {DEFAULT}, or {digest.WRITER} with --digest",
+    )
+    writer.add_argument(
+        "--digest",
+        action="store_true",
+        help="print one account of the sessions chosen instead, written from the summaries that "
+        "they have: what may still be open, and what was done in each project",
     )
     lister = add("ls", run_list, "list sessions, one line for each", "list")
     lister.add_argument(

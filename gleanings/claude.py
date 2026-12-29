@@ -49,11 +49,11 @@ class Reply(NamedTuple):
     cost: float | None  # as claude reports it, or None if text was sent and it didn't say
 
 
-def estimate(model: str, characters: int) -> float:
+def estimate(model: str, characters: int, received: int = ANSWER) -> float:
     """Roughly what it costs to ask about a text, in US dollars at list prices."""
     sent = OVERHEAD + characters / CHARACTERS
     rates = PRICES[model].long if sent > LONG else PRICES[model].usual
-    return (sent * rates.sent + ANSWER * rates.received) / 1_000_000
+    return (sent * rates.sent + received * rates.received) / 1_000_000
 
 
 def command(model: str, instructions: str) -> list[str]:

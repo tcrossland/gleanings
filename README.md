@@ -135,6 +135,26 @@ This too only gives the cost until you add `--yes`. The new summary replaces the
 fails. A model may refuse a session, for example one about security research, and the request may still be charged.
 Nothing is tried a second time unless you run the command again.
 
+### Digest
+
+```bash
+gleanings summarise --digest --since 7d
+```
+
+gives the cost of one account of all the week's sessions. With `--yes` it writes and prints it: first what may still be
+open in each project, then what was done there, in a line or two. It takes `--project`, `--since` and `--until`, and
+saves nothing, so send the output to a file if you want to keep it.
+
+It is written from the summaries that the sessions already have. What it sends to Anthropic is those, with the
+sessions' names, dates and project folders, and no transcript. One request covers them all. Claude Opus 5.6 writes it
+unless you choose another `--model`.
+
+It can only be as good as the summaries. Something finished after the last session's summary was written, or outside
+Claude Code, still looks open. So does something finished in a session that the options leave out. Each item gives the
+ids of the sessions it came from, to look up with `show`, and says if a summary is out of date. The end of the digest
+counts the sessions without a summary, which it doesn't cover. To fill the gaps first, run `harvest`, then `summarise`
+with the same options.
+
 ## List sessions
 
 ```bash
