@@ -147,8 +147,13 @@ def read_all(archive: Path) -> tuple[list[Summary], tuple[Unread, ...]]:
     return list(latest.values()), tuple(problems)
 
 
-def reasons(sessions: Collection[str], unread: tuple[Unread, ...]) -> tuple[str, ...]:
-    """A line for each thing unread that may be why some sessions seem to have no summary."""
+def relevant(sessions: Collection[str], unread: tuple[Unread, ...]) -> tuple[Unread, ...]:
+    """The things unread that may be why some sessions seem to have no summary."""
     return tuple(
-        one.line for one in unread if sessions and (one.session is None or one.session in sessions)
+        one for one in unread if sessions and (one.session is None or one.session in sessions)
     )
+
+
+def reasons(sessions: Collection[str], unread: tuple[Unread, ...]) -> tuple[str, ...]:
+    """A line for each of those things."""
+    return tuple(one.line for one in relevant(sessions, unread))

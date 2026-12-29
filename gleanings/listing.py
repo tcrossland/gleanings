@@ -18,11 +18,12 @@ from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
     Summary,
+    Unread,
     as_text,
     conversation,
     fingerprint,
     read_all,
-    reasons,
+    relevant,
 )
 
 SESSIONS = f"""
@@ -74,7 +75,7 @@ class Listing(NamedTuple):
     missing: tuple[Bare, ...]  # sessions that could have a summary, and don't
     empty: tuple[Bare, ...]  # sessions where nothing was said
     strays: int  # summaries of sessions that the database lacks, if every session was asked for
-    unread: tuple[str, ...]  # a line for each thing unread that could hold a summary asked for
+    unread: tuple[Unread, ...]  # what could hold a summary asked for
     enough: int  # how many characters of an id tell it from every other in the database
 
 
@@ -155,10 +156,10 @@ def list_summaries(
     projects = [Project(folders.get(key, key), tuple(listed)) for key, listed in entries.items()]
     projects.sort(key=lambda one: one.entries[-1].ended)
     every = {id_ for (id_,) in database.execute(EVERY)}
-    strays, unread = 0, reasons({one.session for one in missing}, problems)
+    strays, unread = 0, relevant({one.session for one in missing}, problems)
     if chosen == parameters():  # as there is no telling whether a stray matches anything narrower
         strays = len(summaries.keys() - every)
-        unread = tuple(one.line for one in problems)
+        unread = problems
     return Listing(tuple(projects), tuple(missing), tuple(empty), strays, unread, enough(every))
 
 

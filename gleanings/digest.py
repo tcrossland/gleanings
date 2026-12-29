@@ -9,6 +9,7 @@ from gleanings import claude
 from gleanings.listing import Entry, Listing, as_name, counted, label, totals
 from gleanings.outcome import Style, shorten, styled
 from gleanings.search import names, one_line
+from gleanings.summaries import relevant
 from gleanings.summarise import items
 
 # In a trial on 2026-12-30, Opus 5.6 refused a week of summaries because some were about security
@@ -85,7 +86,8 @@ OPEN:
 PROJECT = re.compile(r"^[ \t#*]*PROJECT[ \t]+(\d+)\b.*$", re.IGNORECASE | re.MULTILINE | re.ASCII)
 DONE = re.compile(r"[\s*]*DONE[ \t]*\**[ \t]*:\**(.*)", re.IGNORECASE | re.DOTALL)
 OPEN = re.compile(r"^[ \t#*]*OPEN[ \t]*\**[ \t]*:\**", re.IGNORECASE | re.MULTILINE)
-SOURCES = re.compile(r"\s*\[([^\[\]]*)\]\W*$")
+SOURCES = re.compile(r"\[([^\[\]]*)\]")
+LAST_SOURCES = re.compile(rf"\s*{SOURCES.pattern}[\s.,;*]*$")
 
 
 class Item(NamedTuple):
@@ -116,10 +118,12 @@ def is_temporary(project: str) -> bool:
 
 def without_temporary(listing: Listing) -> tuple[Listing, int]:
     """A listing without the sessions that ran in temporary folders, and how many those are."""
+    missing = tuple(one for one in listing.missing if not is_temporary(one.project))
     kept = listing._replace(
         projects=tuple(one for one in listing.projects if not is_temporary(one.name)),
-        missing=tuple(one for one in listing.missing if not is_temporary(one.project)),
+        missing=missing,
         empty=tuple(one for one in listing.empty if not is_temporary(one.project)),
+        unread=relevant({one.session for one in missing}, listing.unread),
     )
     return kept, count(listing) - count(kept)
 
@@ -173,12 +177,24 @@ def estimate(model: str, listing: Listing) -> float:
     return claude.estimate(model, characters, received, CHARACTERS)
 
 
+def known_in(source: str, known: Collection[str]) -> list[str]:
+    """The ids between two square brackets, without any that no session has."""
+    return [id_ for id_ in re.split(r"[\s,;]+", source) if id_ in known]
+
+
 def as_item(text: str, known: Collection[str]) -> Item:
-    """An item, with its ids taken off the end of it. An id that no session has is dropped."""
-    found = SOURCES.search(text)
-    given = re.split(r"[\s,;]+", found[1]) if found else []
-    sessions = tuple(dict.fromkeys(id_ for id_ in given if id_ in known))
-    return Item(text[: found.start()] if found and sessions else text, sessions)
+    """An item, with the ids that it gives in square brackets, wherever they are in it."""
+    given = (id_ for source in SOURCES.findall(text) for id_ in known_in(source, known))
+    return Item(without_ids(text, known), tuple(dict.fromkeys(given)))
+
+
+def without_ids(text: str, known: Collection[str]) -> str:
+    """An item without the ids at its end. Any before that stay, as the words round them may need
+    them."""
+    found = LAST_SOURCES.search(text)
+    if not (found and known_in(found[1], known)):
+        return text
+    return without_ids(text[: found.start()], known)
 
 
 def accept(answer: str, listing: Listing) -> Digest:

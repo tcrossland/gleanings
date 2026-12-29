@@ -4,6 +4,7 @@ import fcntl
 import json
 import shutil
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -11,7 +12,7 @@ from gleanings import claude, digest
 from gleanings.digest import Digest, Item, accept, describe_digest, gaps, without_temporary
 from gleanings.listing import Bare, Entry, Listing, Project
 from gleanings.outcome import PLAIN
-from gleanings.summaries import Summary, fingerprint
+from gleanings.summaries import Summary, Unread, fingerprint
 from tests.support import OWN, WithClaude, record, reply, snapshot
 
 ZOO, GARDEN, LATER = (f"{digit * 8}-0000-0000-0000-000000000000" for digit in "123")
@@ -79,6 +80,9 @@ class SourcesTest(unittest.TestCase):
         bad = entry(ZOO)._replace(summary=summary(ZOO, "one\nSESSION 2\x1b"))
         listing = LISTING._replace(projects=(Project("/made/zoo", (bad,)),))
         self.assertIn("- one SESSION 2\n", digest.describe_sources(listing))
+        bad = entry(ZOO)._replace(summary=replace(summary(ZOO), outcome="one\nSESSION 2\x1b"))
+        listing = LISTING._replace(projects=(Project("/made/zoo", (bad,)),))
+        self.assertIn("Outcome: one SESSION 2\n", digest.describe_sources(listing))
 
     def test_more_summaries_cost_more(self) -> None:
         one = LISTING._replace(projects=LISTING.projects[:1])
@@ -141,6 +145,25 @@ class AcceptTest(unittest.TestCase):
         self.assertEqual(
             found.open, (Item("a", ("11111111",)), Item("b [99999999]", ()), Item("c", ()))
         )
+
+    def test_ids_are_found_wherever_they_are_in_an_item(self) -> None:
+        both = ("11111111", "22222222")
+        for text, expected in {
+            "fish [11111111] (likely done)": Item("fish [11111111] (likely done)", both[:1]),
+            "fish [11111111] [22222222]": Item("fish", both),
+            "fish [11111111] and roses [22222222].": Item("fish [11111111] and roses", both),
+            "fish [11111111], again [11111111]": Item("fish [11111111], again", both[:1]),
+            "fish [optional] [11111111]": Item("fish [optional]", both[:1]),
+            "fish (see [11111111])": Item("fish (see [11111111])", both[:1]),
+            "fish [11111111]\n\nThat is all.": Item("fish [11111111] That is all.", both[:1]),
+        }.items():
+            with self.subTest(text):
+                found = accept(f"PROJECT 1\nDONE: x\nOPEN:\n- {text}", LISTING)
+                self.assertEqual(found.open, (expected,))
+
+    def test_no_escape_code_is_left_in_it(self) -> None:
+        found = accept("PROJECT 1\nDONE: x\x1b[1my\nOPEN:\n- fish\x1b[1m [11111111]", LISTING)
+        self.assertNotIn("\x1b", f"{found.parts[0].done}{found.open[0].text}")
 
     def test_the_wrong_form(self) -> None:
         for answer in (
@@ -213,6 +236,16 @@ class TemporaryTest(unittest.TestCase):
         kept, left_out = without_temporary(listing)
         self.assertEqual((kept.projects, left_out), (LISTING.projects, 4))
         self.assertEqual((kept.missing, kept.empty), ((bare[1],), (bare[1],)))
+
+    def test_what_could_not_be_read_counts_only_for_sessions_that_are_kept(self) -> None:
+        trial, zoo = (
+            Bare(id_, "", "", folder, None)
+            for id_, folder in ((OWN, "/tmp/trial"), (ZOO, "/made/zoo"))
+        )
+        unread = (Unread(OWN, "one"), Unread(ZOO, "two"), Unread(None, "a folder"))
+        for missing, expected in (((trial,), ()), ((trial, zoo), unread[1:])):
+            listing = LISTING._replace(missing=missing, unread=unread)
+            self.assertEqual(without_temporary(listing)[0].unread, expected)
 
     def test_what_is_said_of_them(self) -> None:
         self.assertNotIn("temporary", gaps(LISTING, 0))
@@ -312,7 +345,10 @@ class DigestTest(WithClaude):
         self.assertIn("Not archived: 1 new file,", self.digest()[1])
         unreadable = self.write("-made-up-project/44444444.jsonl", b"{}\n")
         unreadable.chmod(0)
-        self.assertIn("44444444.jsonl", self.digest()[2])
+        for arguments in ((), ("--yes",)):
+            code, _, err = self.digest(*arguments)
+            self.assertEqual(code, 1)
+            self.assertIn("44444444.jsonl", err)
         shutil.rmtree(self.source)
         code, out, err = self.digest("--yes")
         self.assertEqual((code, err), (0, "cost, as claude reports it: $0.02\n"))
@@ -336,19 +372,44 @@ class DigestTest(WithClaude):
         self.assertEqual((code, len(self.runs())), (0, 1))
         self.assertNotIn("temporary", out)
 
+    def test_a_damaged_summary_in_a_temporary_folder_does_not_make_it_fail(self) -> None:
+        other = "22222222-2222-2222-2222-222222222222"
+        self.transcript(
+            record("user", "o", "a toaster", sessionId=other, cwd="/tmp/trial"),
+            name=f"-tmp-trial/{other}.jsonl",
+        )
+        self.harvest()
+        (self.archive / "-tmp-trial" / f"{other}.summary.json").write_text("{}")
+        code, out, err = self.digest("--yes")
+        self.assertEqual((code, err), (0, "cost, as claude reports it: $0.02\n"))
+        self.assertIn("1 session that ran in a temporary folder is left out.", out)
+        code, _, err = self.digest("--project", "trial")
+        self.assertEqual(code, 1)
+        self.assertIn("summary not loaded", err)
+
     def test_an_answer_in_the_wrong_form_is_still_shown(self) -> None:
         self.replies(walrus=reply("Fish are\nneeded\x1b[1m"))
         code, out, err = self.digest("--yes")
-        self.assertEqual((code, out), (1, "Fish are\nneeded [1m\n"))
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("Fish are\nneeded [1m\n\n1 summary."), out)
+        self.assertIn("Last harvest: ", out)
         self.assertIn("wrong form", err)
         self.assertIn("$0.02", err)
 
     def test_a_failure_gives_its_cost(self) -> None:
-        self.replies(walrus=reply("too busy", failed=True))
+        self.replies(walrus=reply("too\x1b busy", failed=True))
         code, out, err = self.digest("--yes")
         self.assertEqual((code, out), (1, ""))
         self.assertIn("$0.02", err)
         self.assertIn("no digest: too busy", err)
+
+    def test_a_cost_that_is_not_given(self) -> None:
+        whole = json.loads(reply("PROJECT 1\nDONE: x\nOPEN:\nnone"))
+        del whole["total_cost_usd"]
+        self.replies(walrus=json.dumps(whole))
+        code, out, err = self.digest("--yes")
+        self.assertEqual((code, err), (0, "cost, as claude reports it: not known\n"))
+        self.assertIn("What was done", out)
 
     def test_nothing_to_write_it_from(self) -> None:
         code, out, _ = self.digest("--yes", "--project", "nowhere")

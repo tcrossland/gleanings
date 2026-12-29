@@ -271,15 +271,17 @@ def run_digest(options: argparse.Namespace) -> int:
     found = read_listing(options.home, filters)
     # They hold trials more than work. Someone who names a project gets it, wherever it is.
     listing, temporary = (found, 0) if options.project else digest.without_temporary(found)
-    for line in listing.unread:
+    reach, unchecked = harvested(options)
+    problems = (*(one.line for one in listing.unread), *unchecked)
+    for line in problems:
         print(visible(line), file=sys.stderr)
-    covers = f"{digest.gaps(listing, temporary)}\n{harvested(options)}"
+    covers = f"{digest.gaps(listing, temporary)}\n{reach}"
     if not listing.projects:
         print(covers)
         return 1
     if not options.yes:
         print(digest_proposal(listing, model, covers))
-        return 1 if listing.unread else 0
+        return 1 if problems else 0
     need_claude()
     reply = claude.ask(model, digest.INSTRUCTIONS, digest.describe_sources(listing))
     cost = "not known" if reply.cost is None else dollars(reply.cost)
@@ -294,25 +296,23 @@ def run_digest(options: argparse.Namespace) -> int:
             f"the digest came back in the wrong form, so here it is as it came: {error}",
             file=sys.stderr,
         )
-        print_long("\n".join(visible(line) for line in reply.answer.splitlines()))
+        as_it_came = "\n".join(visible(line) for line in reply.answer.splitlines())
+        print_long(f"{as_it_came}\n\n{covers}")
         return 1
     text = digest.describe_digest(written, listing, width(), own_style())
     print_long(f"{text}\n\n{covers}")
-    return 1 if listing.unread else 0
+    return 1 if problems else 0
 
 
-def harvested(options: argparse.Namespace) -> str:
-    """How far the archive goes: what has been finished since then can still look open."""
+def harvested(options: argparse.Namespace) -> tuple[str, tuple[str, ...]]:
+    """How far the archive goes, as what has been finished since then can still look open, and a line
+    for each thing that couldn't be checked."""
     last, problems = read_last_harvest(options.home)
     if not options.source.exists():
-        lines = [f"Last harvest: {last}"]
-    else:
-        waiting = archive.find_waiting(options.source, (options.home / "archive").resolve())
-        problems += waiting.problems
-        lines = [f"Last harvest: {last}", f"Not archived: {describe_waiting(waiting)}"]
-    for line in problems:
-        print(visible(line), file=sys.stderr)
-    return "\n".join(lines)
+        return f"Last harvest: {last}", problems
+    waiting = archive.find_waiting(options.source, (options.home / "archive").resolve())
+    lines = f"Last harvest: {last}\nNot archived: {describe_waiting(waiting)}"
+    return lines, (*problems, *waiting.problems)
 
 
 def digest_proposal(listing: Listing, model: str, covers: str) -> str:
@@ -430,8 +430,8 @@ def read_listing(home: Path, filters: tuple[str, date, date]) -> Listing:
 
 def run_list(options: argparse.Namespace) -> int:
     listing = read_listing(options.home, chosen(options))
-    for line in listing.unread:
-        print(visible(line), file=sys.stderr)
+    for one in listing.unread:
+        print(visible(one.line), file=sys.stderr)
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
         print("nothing found")
         return 1
@@ -640,7 +640,7 @@ def read_summaries(home: Path) -> tuple[str, tuple[str, ...]]:
             listing = list_summaries(opened, (home / "archive").resolve())
     except (database.Unusable, sqlite3.Error) as error:
         return UNREAD_DATABASE, (f"the database can't be read: {error}",)
-    return describe_summaries(count_summaries(listing)), listing.unread
+    return describe_summaries(count_summaries(listing)), tuple(one.line for one in listing.unread)
 
 
 def run_status(options: argparse.Namespace) -> int:
