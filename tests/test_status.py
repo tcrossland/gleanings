@@ -62,7 +62,7 @@ class StatusTest(Sandbox):
             [
                 "Last harvest: none yet.",
                 "Not archived: 1 new file, the oldest from 2023-11-14. Run `gleanings harvest`.",
-                "Summaries: not known, without a database that can be read.",
+                "Summaries: none yet.",
             ],
         )
 
@@ -123,6 +123,41 @@ class StatusTest(Sandbox):
             )
         )
 
+    def test_unreadable_copy_is_not_blamed_on_the_transcript(self) -> None:
+        self.harvest()
+        folder = self.copy().parent
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        lines, err = self.status(1)
+        self.assertIn(f"in the archive, unreadable (Permission denied): {SESSION}.zst\n", err)
+        self.assertNotIn(f"unreadable (Permission denied): {SESSION}\n", err)
+        self.assertIn("1 thing that couldn't be checked", lines[1])
+
+    def test_unreadable_home_is_not_taken_for_an_empty_one(self) -> None:
+        self.harvest()
+        self.home.chmod(0)
+        self.addCleanup(self.home.chmod, 0o700)
+        lines, err = self.status(1)
+        self.assertIn("the database can't be read: Permission denied\n", err)
+        self.assertEqual(lines[0], "Last harvest: not known, as its record can't be read.")
+        self.assertEqual(lines[2], "Summaries: not known, as the database can't be read.")
+
+    def test_database_that_has_gone(self) -> None:
+        self.harvest()
+        (self.home / "gleanings.db").unlink()
+        self.assertEqual(
+            self.status()[0][2],
+            "Summaries: not known, as there is no database. Run `gleanings harvest` to build it.",
+        )
+
+    def test_harvest_that_copied_nothing_does_not_count(self) -> None:
+        self.archive.mkdir(parents=True)
+        self.archive.chmod(0o500)
+        self.addCleanup(self.archive.chmod, 0o700)
+        code, out, _ = self.run_command("harvest")
+        self.assertEqual((code, out.split(",")[0].strip()), (1, "1 failed"))
+        self.assertFalse((self.home / "last-harvest").exists())
+
     def test_files_waiting_and_others_unreadable(self) -> None:
         (self.source / "-made-up-project/link.jsonl").symlink_to(self.source / SESSION)
         folder = self.source / "-shut"
@@ -157,7 +192,7 @@ class StatusTest(Sandbox):
         self.assertEqual(self.status()[0][0], unknown)
         path.mkdir()
         lines, err = self.status(1)
-        self.assertEqual(lines[0], unknown)
+        self.assertEqual(lines[0], "Last harvest: not known, as its record can't be read.")
         self.assertIn("the time of the last harvest can't be read", err)
 
     def test_harvest_says_so_if_it_cannot_record_the_time(self) -> None:
@@ -166,6 +201,7 @@ class StatusTest(Sandbox):
         self.assertEqual(code, 1)
         self.assertIn("1 copied", out)
         self.assertIn("the time of this harvest wasn't recorded", err)
+        self.assertEqual(list(self.home.glob(".last-harvest*")), [])
 
     def test_time_is_in_utc_wherever_it_was_written(self) -> None:
         self.harvest()
@@ -201,7 +237,7 @@ class StatusTest(Sandbox):
         path = self.home / "gleanings.db"
         with closing(sqlite3.connect(path)) as database:
             database.execute("PRAGMA user_version = 1")
-        unknown = "Summaries: not known, without a database that can be read."
+        unknown = "Summaries: not known, as the database can't be read."
         lines, err = self.status(1)
         self.assertEqual((lines[1], lines[2]), (NOTHING, unknown))
         self.assertIn("run harvest to rebuild it", err)

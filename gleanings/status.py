@@ -22,8 +22,11 @@ class Summarised(NamedTuple):
 def record_harvest(home: Path, now: datetime) -> None:
     """Note when a harvest went through every file."""
     new = home / f".{RECORD}.tmp"
-    new.write_text(f"{now.astimezone(UTC).isoformat(timespec='seconds')}\n")
-    os.replace(new, home / RECORD)
+    try:
+        new.write_text(f"{now.astimezone(UTC).isoformat(timespec='seconds')}\n")
+        os.replace(new, home / RECORD)
+    finally:
+        new.unlink(missing_ok=True)
 
 
 def last_harvest(home: Path) -> datetime | None:
@@ -78,9 +81,7 @@ def describe_waiting(waiting: Waiting) -> str:
     )
 
 
-def describe_summaries(summarised: Summarised | None) -> str:
-    if not summarised:
-        return "not known, without a database that can be read."
+def describe_summaries(summarised: Summarised) -> str:
     if not summarised.sessions:
         return "there are no sessions to summarise yet."
     have = (
@@ -90,11 +91,11 @@ def describe_summaries(summarised: Summarised | None) -> str:
     return f"{have}{f', and {stale} out of date' if summarised.out_of_date else ''}."
 
 
-def describe_status(harvested: str, waiting: Waiting, summarised: Summarised | None) -> str:
+def describe_status(harvested: str, waiting: Waiting, summaries: str) -> str:
     return "\n".join(
         (
             f"Last harvest: {harvested}",
             f"Not archived: {describe_waiting(waiting)}",
-            f"Summaries: {describe_summaries(summarised)}",
+            f"Summaries: {summaries}",
         )
     )

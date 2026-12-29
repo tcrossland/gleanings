@@ -89,10 +89,15 @@ def find_waiting(source: Path, archive: Path) -> Waiting:
         try:
             with (source / name).open("rb") as file:  # as harvest does, or it couldn't copy it
                 found = os.fstat(file.fileno())
+        except OSError as error:
+            problems.append(f"unreadable ({error.strerror}): {name}")
+            continue
+        try:
             if not is_current(copy, found):
                 (changed if copy.exists() else new).append(found.st_mtime)
         except OSError as error:
-            problems.append(f"unreadable ({error.strerror}): {name}")
+            unread = copy.relative_to(archive)
+            problems.append(f"in the archive, unreadable ({error.strerror}): {unread}")
     times = [*new, *changed]
     oldest = datetime.fromtimestamp(min(times), UTC) if times else None
     return Waiting(len(files), len(new), len(changed), oldest, tuple(problems))
