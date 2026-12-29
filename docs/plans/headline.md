@@ -71,7 +71,7 @@ Model: Sonnet 5.6. The design is settled and the output is easy to check. Move u
       tables change, so the next `harvest` rebuilds the database, which took 22 seconds when last measured
 - [x] Tests for each command, with a headline, without one, and with a title that is the same
 - [x] Update the README, the brief and the changelog
-- [ ] Run the Definition of Done, then `/minnel:premerge` at standard depth
+- [x] Run the Definition of Done, then `/minnel:premerge` at standard depth
 - Acceptance: a session with a headline shows it first in all three commands; one without looks as it does now; a rebuilt
   database holds the same headlines.
 
@@ -116,6 +116,10 @@ headlines too, is an estimated $0.53.
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 15 faults put into the new code made a
   test fail. A database rebuilt from the real archive in 20 seconds had the same number of rows in each table as the old
   one, and `list` and `search` printed the same as before in eight comparisons, as no summary there has a headline.
+- 2026-12-29 — review: standard, 5b5d635..f124fe2, 54 s, 66,417 tokens, 3 Suggestions
+  - Suggestion · gleanings/summarise.py · a headline label in another form can lose the whole answer
+  - Suggestion · gleanings/search.py · search leads with an out-of-date headline without saying so
+  - Suggestion · gleanings/summarise.py · quotes, a dash or a full stop around a headline are kept
 - 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
   were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
   and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,

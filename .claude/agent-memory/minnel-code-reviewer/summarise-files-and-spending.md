@@ -21,6 +21,12 @@ before citing it. The four below were fixed in 8e27a79 (re-run of 2026-12-29, 00
   strictly, inside the same `try` as the answer. With the cost missing or null, a good answer that
   was paid for was thrown away, and claude's own error message was hidden. Probe each field of the
   reply missing, null and of the wrong type, and check that the others are still used.
+- **An optional last part that is nearly right.** In the headline review (2026-12-29, 5b5d635..f124fe2)
+  `accept` kept an answer with no `HEADLINE:` line, but one written as `Headline:` or in bold ran into
+  `UNDONE`: after "none" the whole paid answer was refused, else the label joined the last item. Probe
+  each label in another case, in bold and indented, after both an empty and a full list.
+- **Out of date in one command only.** On the same date `list` marked an out-of-date summary, but
+  `search` led with its headline and didn't. Check what each command shows from the summary.
 
 **Why:** summaries cost money, and `harvest` must keep working before transcripts expire.
 
