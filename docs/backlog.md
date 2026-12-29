@@ -11,7 +11,7 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- [ ] 0.2.0, command-line usability: `ls`, the same dates everywhere, highlighting and `status`: [the plan](plans/command-line-usability.md)
+- (none — no active plan)
 
 ## Next
 

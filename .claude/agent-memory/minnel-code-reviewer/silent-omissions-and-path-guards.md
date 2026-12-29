@@ -42,6 +42,10 @@ applies before citing it. All three were fixed in b65f347, and reverting each fi
   project's folder: `resume` then falls back to that last directory without saying so. When a fix looks something
   up, count in the database (read-only, numbers only) how often the lookup fails, and check what happens then.
 
+- **The archive's side blamed on the transcript.** In the `status` review (2026-12-29, 55b2208..e009940)
+  `find_waiting` named the transcript as unreadable when its copy was. With the output folder at mode 0,
+  `status` also printed "none yet" for the last harvest. Try mode 0 on each side of a comparison separately.
+
 **Why:** the user will let transcripts expire on the strength of `check`, so a silent omission or a
 wrong replacement is permanent loss.
 

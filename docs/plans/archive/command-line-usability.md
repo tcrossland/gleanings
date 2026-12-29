@@ -1,6 +1,6 @@
 # Plan: command-line usability, for 0.2.0   (approved 2026-12-29)
 
-**Status:** in progress — Stage 4 of 4, built and waiting for review
+**Status:** done (2026-12-29)
 
 ## Goal
 
@@ -113,7 +113,7 @@ judgement, not a measured run.
 - Acceptance: on the real database, output that is piped is the same as before the stage; styled output with its codes
   removed is the same as plain; the user accepts the look.
 
-## Stage 4 — `status`   [current]
+## Stage 4 — `status`   [done 2026-12-29]
 
 Model: Opus 5.6. The code is small, but a wrong "nothing is waiting" could lose a transcript. A judgement, not a measured
 run.
@@ -174,6 +174,15 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
   fail, two of them only after a test was tightened. On the real transcripts and a clone of the real archive, `status`
   listed 77 new files and 2 changed, `harvest` then copied 77 and updated 2, and `status` found nothing waiting. It took
   0.9 to 1.0 seconds, and 2.0 the first time, before the files' details were in memory.
+- 2026-12-29 — review: standard, 55b2208..e009940, 88 s, 76,656 tokens, 5 Suggestions
+  - Suggestion · gleanings/archive.py · an unreadable copy was reported as an unreadable transcript
+  - Suggestion · gleanings/cli.py · an unreadable output folder read as "none yet"
+  - Suggestion · gleanings/cli.py · a missing database came with no advice
+  - Suggestion · gleanings/status.py · a failed record left its temporary file behind
+  - Suggestion · gleanings/cli.py · a harvest where every copy failed counted as the last one
+- 2026-12-29 — all five fixed in `4bf3b5e`, and checked against the findings without another review, as there was no Warning.
+  Each of nine faults put into the code made a test fail, one of them only after a test was tightened. On `4bf3b5e`:
+  `python3.15 -m unittest`, run a module at a time, 237 tests passed; Ruff's check and format, clean.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
