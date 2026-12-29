@@ -155,6 +155,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
     differed in that file only.
   - The largest transcript, 508 MB, was restored with `zstd` and was identical.
   - Still to do: `claude --resume` on a restored transcript, which the user checks.
+- 2026-12-29, Stage 1 — checks run on e8ecf44: `python3.15 -m unittest`, 21 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
 
