@@ -150,11 +150,12 @@ It is written from the summaries that the sessions already have. What it sends t
 sessions' names, dates and project folders, and no transcript. Sessions that ran in a temporary folder, such as `/tmp`,
 are left out unless you name one with `--project`.
 
-It can only be as good as the summaries, so check anything that matters. Something finished after the last session's
-summary was written, or outside Claude Code, still looks open. So does something finished in a session that the options
-leave out. Each item gives the ids of the sessions it came from, to look up with `show`, and says if a summary is out of
-date. The end says how many sessions have no summary, when the last harvest was, and what it hasn't copied. To fill the
-gaps first, run `harvest`, then `summarise` with the same options.
+It can only be as good as the summaries, so check anything that matters. It can also leave out something important, as
+the model is asked for no more than 25 things and chooses them. Something finished after the last session's summary was
+written, or outside Claude Code, still looks open. So does something finished in a session that the options leave out.
+Each item gives the ids of the sessions it came from, to look up with `show`, and says if a summary is out of date. The
+end says how many sessions have no summary, when the last harvest was, and what it hasn't copied. To fill the gaps
+first, run `harvest`, then `summarise` with the same options.
 
 One request covers everything, so if the model refuses, there is no digest, and the request may still be charged. Claude
 Opus 4.8 writes it unless you choose another `--model`. In a trial on 2026-12-30, Claude Opus 5.6 refused a week of
