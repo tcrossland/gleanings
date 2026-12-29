@@ -147,13 +147,15 @@ def dollars(amount: float) -> str:
     return f"${amount:.2f}" if amount >= 0.01 else "less than $0.01"
 
 
-def proposal(sessions: Sequence[Session], replaced: Sequence[Summary], model: str) -> str:
+def proposal(
+    sessions: Sequence[Session], replaced: Sequence[Summary], model: str, again: bool
+) -> str:
     """What going ahead would send, replace and cost."""
     sent = (
         f"This would send the masked text of {len(sessions)} session(s) to Anthropic, "
         f"for {model} to summarise."
     )
-    writers = ", ".join(sorted({one.model for one in replaced}))
+    writers = ", ".join(sorted({visible(one.model) for one in replaced}))
     replacing = (
         f"Up-to-date summaries it would replace: {len(replaced)}, by {writers}. "
         "An old one is kept if its new one fails."
@@ -163,10 +165,15 @@ def proposal(sessions: Sequence[Session], replaced: Sequence[Summary], model: st
         f"{claude.PRICES_READ}. A request that is refused or fails may still be charged."
     )
     apart = better_apart(model, sessions)
+    # Once they are up to date, this command would skip them, but not if it has --again.
+    how = (
+        f"run these ids on their own with --model {BETTER} --again, and leave them out of this run"
+        if again
+        else f"first run these ids on their own with --model {BETTER}"
+    )
     better = (
         f"Sessions over {VERY_LONG:,} characters, where {BETTER} did better in a trial: "
-        f"{len(apart)}. To use it there, at about {dollars(estimate(BETTER, apart))}, first run "
-        f"these ids on their own with --model {BETTER}{' --again' if replaced else ''}:"
+        f"{len(apart)}. To use it there, at about {dollars(estimate(BETTER, apart))}, {how}:"
     )
     return "\n".join(
         (
@@ -207,7 +214,8 @@ def run_summarise(options: argparse.Namespace) -> int:
     if not needed:
         return report(Outcome(already))
     if not options.yes:
-        print(proposal(needed, [summary for _, summary in redone], options.model))
+        replacing = [summary for _, summary in redone]
+        print(proposal(needed, replacing, options.model, options.again))
         return report(Outcome(already)) if already.total() else 0
     if not shutil.which(claude.COMMAND):
         raise Refused(f"the {claude.COMMAND} command isn't installed, or isn't on the PATH")

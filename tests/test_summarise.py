@@ -245,7 +245,26 @@ class SummariseTest(Sandbox):
             ):
                 out = self.summarise(OTHER, "--model", model)
                 self.assertEqual(f"\n    {OTHER}\n" in out, suggested)
-                self.assertEqual("with --model claude-sonnet-5-6:" in out, suggested)
+                self.assertEqual(
+                    "first run these ids on their own with --model claude-sonnet-5-6:" in out,
+                    suggested,
+                )
+
+    def test_better_model_with_again_is_not_then_replaced(self) -> None:
+        advice = "with --model claude-sonnet-5-6 --again, and leave them out of this run:\n"
+        for before in ("no summary", "a summary"):
+            with self.subTest(before), mock.patch.object(summarise, "VERY_LONG", 1):
+                out = self.summarise(OWN, "--again")
+                self.assertIn(f"{advice}    {OWN}\n", out)
+                self.assertNotIn("first run", out)
+            self.summarise(OWN, "--yes")
+
+    def test_model_in_a_file_is_printed_without_control_characters(self) -> None:
+        self.summarise(OWN, "--yes")
+        (path,) = self.archive.rglob("*.summary.json")
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"model": "red \x1b[31m"}))
+        out = self.summarise(OWN, "--again")
+        self.assertIn("by red  [31m.", out)
 
     def test_summary_that_was_never_loaded_is_not_paid_for_again(self) -> None:
         self.summarise(OWN, "--yes")
