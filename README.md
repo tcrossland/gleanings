@@ -4,12 +4,12 @@ Keeps your Claude Code sessions after their transcripts expire.
 
 Claude Code saves each session as a transcript under `~/.claude/projects`. By default it deletes a transcript after 30
 days, except for sessions from the desktop app's Code tab, which it keeps at any age unless your organisation's
-settings say otherwise. `gleanings` copies them all into a compressed archive, and tells you when every copy is good.
-It is one Python file with no dependencies, and it never changes a transcript.
+settings say otherwise. `gleanings` copies them all into a compressed archive, tells you when every copy is good, and
+puts their text in a database. It is one Python file with no dependencies, and it never changes a transcript.
 
 **If you use Claude Code in a terminal, run `harvest` now,** and at least once in every 30 days after that.
 
-Search and summaries are planned: see [the brief](docs/brief.md).
+A search command and summaries are planned: see [the brief](docs/brief.md).
 
 ## Use
 
@@ -41,6 +41,21 @@ with the date in its name. Nothing is ever deleted from the archive.
 **The archive is private.** Transcripts hold whatever Claude read or ran, passwords and keys included, and the archive
 holds exact copies. Only your user account can read it, but it isn't encrypted.
 
+## Query the database
+
+`harvest` also loads prompts, replies, shell commands and the paths of files that tools used into
+`~/.local/share/gleanings/gleanings.db`. Tool output, thinking and images stay in the archive only. The tables are
+described at the top of [gleanings.py](gleanings.py), and any SQLite client can read them. This finds ten passages that
+hold both words:
+
+```bash
+sqlite3 -readonly ~/.local/share/gleanings/gleanings.db "SELECT p.time, p.session, substr(p.text, 1, 200) FROM passages_index JOIN passages p ON p.id = passages_index.rowid WHERE passages_index MATCH 'sqlite index' ORDER BY rank LIMIT 10"
+```
+
+Known kinds of credential are replaced with `[masked]` in the database. Some will be missed, so the database is as
+private as the archive. The database is made from the archive, so you can delete it and the next `harvest` builds it
+again.
+
 ## Restore a transcript
 
 Each copy is an ordinary [Zstandard](https://facebook.github.io/zstd/) file. With the `zstd` command installed:
@@ -66,6 +81,14 @@ zstd -d --long=27 <copy>.jsonl.zst -o <session>.jsonl
 
 A new copy holds only what the transcript holds now. If the transcript may have been rewritten since the damaged copy
 was made, restore the older copy from a backup, and keep the damaged one until you have.
+
+## If `harvest` reports something about the database
+
+Neither of these affects the archive.
+
+- `archived, but not in the database` names something in a transcript that `gleanings` doesn't recognise, usually
+  because Claude Code's format has changed. The rest of that transcript is loaded.
+- `the database wasn't updated` gives the reason. If the file is damaged, delete `gleanings.db` and run `harvest` again.
 
 ## Let transcripts expire
 
