@@ -6,7 +6,7 @@ metadata:
 ---
 
 Found in the stage 3 review (2026-12-29, range 8a510e0..00de6ef). Check that each still applies
-before citing it.
+before citing it. The four below were fixed in 8e27a79 (re-run of 2026-12-29, 00de6ef..207a000).
 
 - **One bad summary file stops everything.** `summaries.read` checks that fields are there, not
   their types. A wrong type, or half a surrogate pair in a model's answer, raises an uncaught error
@@ -17,6 +17,10 @@ before citing it.
   unreadable files, and offers to pay for those sessions again.
 - **Tests that pass for another reason.** `harvest` sets the umask in the test's own process, so the
   test that a summary is private passes without `send` setting it. Run such checks in a new process.
+- **A fix for the cost that loses the answer.** In the re-run, `claude.understand` read the cost
+  strictly, inside the same `try` as the answer. With the cost missing or null, a good answer that
+  was paid for was thrown away, and claude's own error message was hidden. Probe each field of the
+  reply missing, null and of the wrong type, and check that the others are still used.
 
 **Why:** summaries cost money, and `harvest` must keep working before transcripts expire.
 
