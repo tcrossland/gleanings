@@ -25,9 +25,10 @@ and `outcome.py`, which holds what a command did, is shared:
 - `masking.py`: hiding credentials in text.
 - `transcripts.py`: what to keep of a transcript, from its lines alone. It reads and writes nothing.
 - `database.py`: the tables, and loading them from the archive.
+- `search.py`: finding sessions in the database.
 - `cli.py`: the commands, their guards and what they print.
 
-Search and summaries each get a module between `database.py` and `cli.py`. `tests/` follows the same division.
+Summaries get a module of their own before `cli.py`. `tests/` follows the same division.
 
 **Where things go.** By default the output goes to `~/.local/share/gleanings/`: `archive/` for the copies and
 `gleanings.db` for the database. `--source` and `--home` change where it reads and writes, which is how the tests run.
@@ -227,6 +228,37 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29, Stage 2 — a search takes about 0.3 seconds. Stemming changed the index, so the next `harvest` rebuilds the
   database, in about 19 seconds.
 - 2026-12-29, Stage 2 — checks run on a36cb3d: `python3.15 -m unittest`, 55 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29 — review: thorough, 66d1836..49f8c1c, 229 s, 100,406 tokens, 0 Critical, 8 Warnings, 8 Suggestions. The tip
+  was then amended to 2c803cc, to reword this file. The `/code-review high` before it ran in the main session, so its
+  time and tokens weren't measured. The Warnings and the findings below are fixed. Not every Suggestion was taken up.
+  - Warning · docs/plans/first-version.md · quoted words from one of the ten questions
+  - Warning · gleanings/transcripts.py · one value of the wrong type stopped the whole load
+  - Warning · gleanings/masking.py · the end of a secret could be stored in clear
+  - Warning · gleanings/masking.py · a named secret in escaped JSON wasn't masked
+  - Warning · gleanings/database.py · cost differed between a grown and a rebuilt database
+  - Warning · gleanings/database.py · a rebuild could give a fork the records it shares
+  - Warning · tests · seven stated behaviours had no test
+  - Warning · docs/plans/first-version.md · the stage and the modules weren't up to date
+  - Suggestion · gleanings/masking.py · long repetitive text took quadratic time
+  - Suggestion · gleanings/masking.py · PGP private keys weren't masked
+  - Suggestion · gleanings/masking.py · a key cut short was masked too little, a mention of one too much
+  - Suggestion · README.md · "both commands" was unclear with three commands
+  - Suggestion · README.md · didn't say that dates are in UTC
+  - `/code-review` · gleanings/database.py · a rebuild that was cut off left an empty database
+  - `/code-review` · gleanings/database.py · a session known only from subagents had the wrong end date
+  - `/code-review` · gleanings/search.py · `--project` with a trailing slash found nothing
+- 2026-12-29, Stage 2 — a fork's shared records now go to the session it came from, whatever the load order, by the
+  `derived-from` record that recent versions of Claude Code write. Of 26 pairs of sessions that share records, 9 have
+  none. There the transcript changed first keeps them, which can be the fork.
+- 2026-12-29, Stage 2 — acceptance again after the fixes, on the same 3,073 transcripts:
+  - No message or call was lost, and no cost changed. 393 messages moved from a fork to the session it came from.
+  - `betterleaks` 2.0.3 made 26 findings, one fewer. Masking changed 11 texts: more was hidden after a token, and the
+    bare first line of a key, quoted in prose, now stays.
+  - Loading everything took 20 seconds. Nine of the ten questions pass, and 94% of the titles.
+  - Of 28 behaviours removed one at a time, the tests noticed 26. One of the other two now has a test, and the last is
+    also covered by a second check in the code.
+- 2026-12-29, Stage 2 — checks run on 941b665: `python3.15 -m unittest`, 67 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions

@@ -34,7 +34,8 @@ when there are none. A session in use is listed as "grown since harvest".
 ## What is kept
 
 Everything under `~/.claude/projects` is copied, including subagent transcripts and saved tool output, except Claude's
-`memory` folder, which doesn't expire. Symlinks aren't followed: both commands name each one they find and exit with 1.
+`memory` folder, which doesn't expire. Symlinks aren't followed: `harvest` and `check` name each
+one they find and exit with 1.
 If a transcript was rewritten and no longer begins with its old contents, the older copy is kept beside the new one,
 with the date in its name. Nothing is ever deleted from the archive.
 
@@ -52,6 +53,7 @@ id. It looks for any of the words, in any form (`delete` also finds `deleted`), 
 question works too. It can only find words that were used, so if a search fails, try another name for the thing.
 
 `--project` takes part of a project's path, and `--since` leaves out sessions that ended before a date.
+Dates are in UTC, so a session late in the evening can show the day before or after.
 
 ## Query the database
 
