@@ -40,6 +40,12 @@ class ShowTest(Sandbox):
         self.transcript(*(one | here for one in records), *others)
         self.harvest()
 
+    def other(self, project: str = "-elsewhere", **others: object) -> None:
+        """Add a second session."""
+        said = record("user", "other", "Which otter?", sessionId=OTHER) | others
+        self.transcript(said, name=f"{project}/{OTHER}.jsonl")
+        self.harvest()
+
     def summary(self, **others: object) -> Path:
         path = self.copy().parent / f"{OWN}.summary.json"
         fields = {
@@ -93,7 +99,7 @@ Which walrus?
 Looking.
 
 def feed():
-    return 1
+\treturn 1
 
 2026-01-01 00:00  USER
 
@@ -129,10 +135,18 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
         self.assertIn("summary not loaded", err)
         self.assertIn("Which walrus?", out)
 
+    def test_damaged_summary_does_not_matter_beside_a_good_one(self) -> None:
+        good = self.summary()
+        (self.archive / "-elsewhere").mkdir()
+        (self.archive / "-elsewhere" / good.name).write_text("{")
+        self.assertIn("Goal: Choose a walrus.", self.show())
+
     def test_session_made_from_another_names_it(self) -> None:
         source = {"type": "claude_code_session", "id": OTHER}
         self.add({"type": "derived-from", "sessionId": OWN, "sessions": [source]})
-        self.assertIn(f"\n    Made from: {OTHER}, which has what came before\n", self.show())
+        self.assertIn(f"\n    Made from: {OTHER}, which is not in the database\n", self.show())
+        self.other()
+        self.assertIn(f"\n    Made from: {OTHER}, which may have what came before\n", self.show())
 
     def test_session_where_nothing_was_said(self) -> None:
         self.transcript(
@@ -145,7 +159,7 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
     def test_control_characters_are_not_printed(self) -> None:
         self.add(record("user", "ggggggg", "red \x1b[31m\x07"))
         out = self.show()
-        self.assertIn("red  [31m\n", out)
+        self.assertIn("red  [31m \n", out)
         self.assertNotIn("\x1b", out)
         self.assertNotIn("\x07", out)
 
@@ -159,7 +173,7 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
         self.show()
         self.assertEqual(snapshot(self.root), before)
 
-    def resumed(self, folder: Path) -> tuple[Path, Path, bytes]:
+    def resumed(self, folder: Path, session: str = OWN) -> tuple[Path, Path, bytes]:
         """Run the command printed, in a folder, with stand-ins for the programs it uses.
 
         Returns the folder that claude was run in, the file it was given, and what that held.
@@ -167,19 +181,19 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
         tools = self.root / "tools"
         tools.mkdir(exist_ok=True)
         for name, script in (
-            ("claude", 'pwd; echo "$2"; cat "$2"'),
+            ("claude", 'printf "%s\\0%s\\0" "$PWD" "$2"; cat "$2"'),
             ("zstd", '[ "$1 $2 $4" = "-d --long=27 -o" ] && echo "from $3" > "$5"'),
         ):
             (tools / name).write_text(f"#!/bin/sh\n{script}\n")
             (tools / name).chmod(0o755)
         done = subprocess.run(
-            ["/bin/sh", "-c", self.show().splitlines()[-1]],
+            ["/bin/sh", "-c", self.show(session).splitlines()[-1]],
             cwd=folder,
             env=os.environ | {"PATH": f"{tools}:/usr/bin:/bin"},
             capture_output=True,
             check=True,
         )
-        where, given, held = done.stdout.split(b"\n", 2)
+        where, given, held = done.stdout.split(b"\0", 2)
         return Path(os.fsdecode(where)).resolve(), Path(os.fsdecode(given)), held
 
     def test_command_resumes_it_in_its_folder(self) -> None:
@@ -187,6 +201,43 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
         self.assertEqual(
             self.resumed(self.root), (self.folder, transcript, transcript.read_bytes())
         )
+
+    def test_command_goes_to_the_project_not_where_the_session_last_was(self) -> None:
+        project = "".join(c if c.isalnum() else "-" for c in str(self.folder))
+        inside = self.folder / "aviary"
+        self.other(project, cwd=str(inside))  # which has gone
+        self.assertEqual(self.resumed(self.root, OTHER)[0], self.folder)
+        inside.mkdir()
+        self.assertEqual(self.resumed(self.root, OTHER)[0], self.folder)
+
+    def test_command_copes_with_any_name(self) -> None:
+        for name in (
+            "tab\there",
+            "no\u202fbreak",
+            "it's \\n $HOME",
+            "red\x1b[31m\x07",
+            "new\nline",
+        ):
+            for parent in (self.user, self.root):
+                folder = parent / name
+                folder.mkdir()
+                (parent / name.replace("\u202f", " ")).mkdir(exist_ok=True)
+                with self.subTest(folder):
+                    self.other(cwd=str(folder))
+                    self.assertEqual(self.resumed(self.root, OTHER)[0], folder)
+                    self.assertNotIn("\x1b", self.show(OTHER))
+
+    def test_command_when_the_folder_is_unknown(self) -> None:
+        self.other(cwd=None)
+        out = self.show(OTHER)
+        self.assertIn("\n    Directory: unknown\n", out)
+        self.assertTrue(out.splitlines()[-1].startswith("claude --resume "))
+
+    def test_unreadable_folder_is_not_taken_for_an_expired_transcript(self) -> None:
+        folder = (self.source / SESSION).parent
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertRegex(self.show(), "It isn't clear how to resume it: .*: Permission denied")
 
     def test_command_when_the_folder_has_gone(self) -> None:
         self.folder.rmdir()

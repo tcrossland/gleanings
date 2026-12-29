@@ -150,7 +150,7 @@ Times are in UTC. A session can be long, so you may want to add `| less`.
 It ends with the command that resumes the session in Claude Code. If the transcript has gone, that command first restores
 it from the archive to your home folder, which needs the `zstd` command.
 
-A session that was forked or resumed from another holds only what came after. `show` names the one it was made from.
+A session that was forked or resumed from another may hold only what came after. `show` names those it was made from.
 
 ## Query the database
 

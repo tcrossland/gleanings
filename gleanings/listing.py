@@ -55,17 +55,22 @@ def as_name(folder: str) -> str:
     return re.sub("[^A-Za-z0-9]", "-", folder)
 
 
+def own_folder(project: str, directory: str) -> str:
+    """The folder of a project, looked for above the directory that a session was last in.
+
+    The name alone doesn't give it, as "-" stands for several characters. Empty if it isn't there.
+    """
+    folders = map(str, (PurePosixPath(directory), *PurePosixPath(directory).parents))
+    return next((folder for folder in folders if as_name(folder) == project), "")
+
+
 def home_project(project: str, directory: str) -> tuple[str, str]:
     """The project that a session belongs to, by name and folder, with a worktree's taken for the
-    project that it was made from.
-
-    The name alone doesn't give the folder, as "-" stands for several characters. The folder is
-    looked for above the directory that the session was last in, and is empty if it isn't there.
+    project that it was made from. The folder is empty if it can't be told.
     """
-    for folder in map(str, (PurePosixPath(directory), *PurePosixPath(directory).parents)):
-        if as_name(folder) == project:
-            main = folder.partition("/.claude/worktrees/")[0]
-            return as_name(main), main
+    if folder := own_folder(project, directory):
+        main = folder.partition("/.claude/worktrees/")[0]
+        return as_name(main), main
     return project.partition("--claude-worktrees-")[0], ""
 
 

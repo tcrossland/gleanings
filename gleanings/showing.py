@@ -1,5 +1,6 @@
 """One session in full: its details, its summary, what was said in it, and how to resume it."""
 
+import os
 import shlex
 import sqlite3
 from collections.abc import Sequence
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from gleanings.archive import copy_path
-from gleanings.listing import indented
+from gleanings.listing import indented, own_folder
 from gleanings.outcome import dollars, shorten, visible
 from gleanings.search import names
 from gleanings.summaries import (
@@ -26,7 +27,10 @@ SELECT project, ifnull(directory, ''), ifnull(branch, ''), ifnull(title, ''), st
     ifnull(cost_incomplete, 0)
 FROM sessions WHERE id = ?
 """
-ANCESTORS = "SELECT ancestor FROM ancestors WHERE session = ? ORDER BY ancestor"
+ANCESTORS = """
+SELECT ancestor, ancestor IN (SELECT id FROM sessions) FROM ancestors WHERE session = ?
+ORDER BY ancestor
+"""
 
 
 class Said(NamedTuple):
@@ -47,7 +51,8 @@ class Record(NamedTuple):
     ended: str
     cost: float | None  # None if it isn't known
     cost_incomplete: bool
-    ancestors: tuple[str, ...]  # the sessions it was forked, resumed or otherwise made from
+    # The sessions it was forked, resumed or otherwise made from, and whether the database has each.
+    ancestors: tuple[tuple[str, bool], ...]
     summary: Summary | None
     out_of_date: bool  # the session has gone on since its summary
     said: tuple[Said, ...]
@@ -65,7 +70,9 @@ def find_session(database: sqlite3.Connection, archive: Path, session: str) -> R
     return Record(
         session,
         *row,
-        ancestors=tuple(name for (name,) in database.execute(ANCESTORS, [session])),
+        ancestors=tuple(
+            (name, bool(known)) for name, known in database.execute(ANCESTORS, [session])
+        ),
         summary=summary,
         out_of_date=summary is not None and summary.source != current,
         said=tuple(Said(*row) for row in database.execute(SAID, [session])),
@@ -77,10 +84,32 @@ def minute(time: str) -> str:
     return time[:16].replace("T", " ")
 
 
+def quoted(text: str) -> str:
+    """Text quoted for a shell, with escapes for anything that can't be printed as it is."""
+    if visible(text) == text:
+        return shlex.quote(text)
+    escaped = (
+        char
+        if char.isprintable() and char not in "\\'"
+        else "".join(f"\\{byte:03o}" for byte in os.fsencode(char))
+        for char in text
+    )
+    return f"$'{''.join(escaped)}'"
+
+
 def typed(path: Path) -> str:
     """A path as it can be typed in a shell, starting with ~ if it is in the home folder."""
     start, slash, rest = shorten(str(path)).partition("/")
-    return f"~/{shlex.quote(rest)}" if start == "~" and slash else shlex.quote(str(path))
+    return f"~/{quoted(rest)}" if start == "~" and slash else quoted(str(path))
+
+
+def has_gone(path: Path) -> bool:
+    """Whether there is no such file. Raises OSError if that can't be told."""
+    try:
+        path.stat()
+    except FileNotFoundError, NotADirectoryError:
+        return True
+    return False
 
 
 def resume(record: Record, source: Path, archive: Path) -> str:
@@ -91,15 +120,20 @@ def resume(record: Record, source: Path, archive: Path) -> str:
     """
     name = Path(record.project) / f"{record.id}.jsonl"
     transcript, copy = source / name, copy_path(archive, name)
-    folder = Path(record.directory)
-    there = bool(record.directory) and folder.is_dir()
-    go = f"cd {typed(folder)} && " if there else ""
+    folder = own_folder(record.project, record.directory) or record.directory
+    there = bool(folder) and Path(folder).is_dir()
+    go = f"cd {typed(Path(folder))} && " if there else ""
     where = (
         "" if there else ", run this in the folder where it should go on, as its own wasn't found"
     )
-    if transcript.is_file():
+    try:
+        expired = has_gone(transcript)
+        lost = expired and has_gone(copy)
+    except OSError as error:
+        return f"It isn't clear how to resume it: {shorten(error.filename)}: {error.strerror}"
+    if not expired:
         return f"To resume it{where}:\n{go}claude --resume {typed(transcript)}"
-    if copy.is_file():
+    if not lost:
         restored = typed(Path.home() / name.name)
         return (
             f"Its transcript has gone. To restore it to your home folder and resume it{where}:\n"
@@ -123,7 +157,10 @@ def details(record: Record) -> list[str]:
         *([f"Branch: {record.branch}"] if record.branch else []),
         f"From {minute(record.started)} to {minute(record.ended)} UTC",
         f"Cost: {describe_cost(record)}",
-        *(f"Made from: {one}, which has what came before" for one in record.ancestors),
+        *(
+            f"Made from: {name}, which {'may have what came before' if known else 'is not in the database'}"
+            for name, known in record.ancestors
+        ),
     ]
 
 
@@ -135,8 +172,8 @@ def summarised(record: Record) -> list[str]:
 
 
 def exchanges(said: Sequence[Said]) -> list[str]:
-    """What was said, with a heading wherever the speaker changes. Its lines are left as they were,
-    so that code can be copied."""
+    """What was said, with a heading wherever the speaker changes. It isn't wrapped, so that code can
+    be copied."""
     found = []
     for who, group in groupby(said, key=lambda one: one.who):
         turn = tuple(group)
@@ -156,4 +193,4 @@ def describe_session(record: Record, source: Path, archive: Path, width: int) ->
         resume(record, source, archive),
     )
     lines = "\n\n".join(parts).split("\n")
-    return "\n".join(visible(line.expandtabs(4)).rstrip() for line in lines)
+    return "\n".join("\t".join(map(visible, line.split("\t"))) for line in lines)
