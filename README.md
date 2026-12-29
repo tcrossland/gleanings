@@ -38,7 +38,7 @@ compares every transcript with its copy, byte by byte, and lists any that aren't
 when there are none. A session in use is listed as "grown since harvest".
 
 `--source` and `--home` change where transcripts are read from and where the archive goes. If you use them, give the
-same ones to `check`, `summarise` and `show`, and the same `--home` to `search` and `list`.
+same ones to `check`, `summarise` and `show`, and the same `--home` to `search` and `ls`.
 
 ## What is kept
 
@@ -108,15 +108,27 @@ This too only gives the cost until you add `--yes`. The new summary replaces the
 fails. A model may refuse a session, for example one about security research, and the request may still be charged.
 Nothing is tried a second time unless you run the command again.
 
-## List summaries
+## List sessions
 
 ```bash
-gleanings list --project zoo --since 2026-01-01 --until 2026-01-31
+gleanings ls --since 2026-01-01 --until 2026-01-31
 ```
 
-prints the summaries that sessions already have, grouped by project, oldest first, and says how many matching sessions
-have none. It sends nothing. Each entry gives the goal, the outcome, and how many decisions and unfinished things there
-are:
+prints one line for each session, across projects, in the order in which they ended:
+
+```text
+2026-01-14  11111111  zoo     Count the walruses and record the number
+2026-01-15  22222222  garden  (no summary) prune-the-roses
+
+1 summary. 1 matching session has none.
+```
+
+Each line has the day the session ended, the start of its id, the last part of its project's folder, and its summary's
+headline. Without a headline, it has the session's title in Claude Code. Sessions without a summary are marked, and so
+is any summary that is out of date. The short id is enough for `show`. In a terminal, long lines are cut to fit.
+
+`gleanings ls -l` prints the summaries instead, grouped by project, oldest first. It only counts the sessions that have
+none. Each entry gives the goal, the outcome, and how many decisions and unfinished things there are:
 
 ```text
 ~/src/zoo: 1 summary, 2026-01-14
@@ -128,27 +140,14 @@ are:
     Outcome: There are forty, now recorded in census.csv.
     Decisions: 2, left undone: 1
 
-1 summary. Every matching session has one.
-```
-
-An entry starts with the summary's headline, then the session's title in Claude Code if that differs. Without a headline,
-it starts with the title.
-
-`--short` prints one line for each session instead, across projects, in the order in which they ended:
-
-```text
-2026-01-14  11111111  zoo     Count the walruses and record the number
-2026-01-15  22222222  garden  (no summary) prune-the-roses
-
 1 summary. 1 matching session has none.
 ```
 
-It includes sessions without a summary, and marks those and any summary that is out of date. The project is the last
-part of its folder. The short id is enough for `show`. In a terminal, long lines are cut to fit.
+`gleanings ls -ll` lists the decisions and what was left undone as well.
 
-`--full` lists the decisions and what was left undone. `--project`, `--since` and `--until` are optional. Both dates go
-by the day a session ended, in UTC, which is also the date shown; `search` shows the day it started. Sessions run in a
-Git worktree under `.claude/worktrees` are listed with the project it belongs to.
+`--project`, `--since` and `--until` are optional. Both dates go by the day a session ended, in UTC, which is also the
+date shown; `search` shows the day it started. Sessions run in a Git worktree under `.claude/worktrees` are listed with
+the project it belongs to. `gleanings list` is another name for `gleanings ls`. Neither sends anything.
 
 ## Show a session
 

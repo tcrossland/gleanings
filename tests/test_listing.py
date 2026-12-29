@@ -1,4 +1,4 @@
-"""What the list command shows, and how."""
+"""What the ls command shows, and how."""
 
 import json
 import os
@@ -62,7 +62,7 @@ class ListingTest(Sandbox):
         return self.summary(id_, self.session(id_, day, folder, **others))
 
     def listed(self, *arguments: str) -> str:
-        code, out, err = self.run_command("list", *arguments)
+        code, out, err = self.run_command("ls", *arguments)
         self.assertEqual((code, err), (0, ""))
         return out
 
@@ -76,7 +76,7 @@ class ListingTest(Sandbox):
             "    Decisions: 2, left undone: 1\n\n"
         )
         self.assertEqual(
-            self.listed(),
+            self.listed("-l"),
             "/made/zoo: 2 summaries, 2026-01-01 to 2026-01-02\n\n"
             + entry.format(1, 3, FIRST)
             + entry.format(2, 2, SECOND)
@@ -93,7 +93,7 @@ class ListingTest(Sandbox):
         ):
             self.summary(FIRST, project, headline=headline)
             self.harvest()
-            for arguments in ((), ("--full",)):
+            for arguments in (("-l",), ("-ll",)):
                 with self.subTest(headline, arguments=arguments):
                     out = self.listed(*arguments)
                     self.assertIn(f"2026-01-01  {expected}    {FIRST}\n    Goal:", out)
@@ -106,12 +106,12 @@ class ListingTest(Sandbox):
             self.summary(FIRST, "-made-zoo", said="hello", headline=headline)
             self.harvest()
             with self.subTest(headline):
-                self.assertIn(f"  {expected}\n    {FIRST}\n", self.listed())
+                self.assertIn(f"  {expected}\n    {FIRST}\n", self.listed("-l"))
 
     def test_full_gives_the_lists(self) -> None:
         self.both(FIRST, "2026-01-01")
         self.harvest()
-        out = self.listed("--full")
+        out = self.listed("-ll")
         self.assertIn(
             "    Decisions:\n    - Use pens\n    - Count twice\n"
             "    Left undone:\n    - Count otters\n",
@@ -131,7 +131,7 @@ class ListingTest(Sandbox):
             (("--project", "ZOO"), {FIRST, THIRD}),
         ):
             with self.subTest(arguments):
-                out = self.listed(*arguments)
+                out = self.listed("-l", *arguments)
                 self.assertEqual({id_ for id_ in (FIRST, SECOND, THIRD) if id_ in out}, expected)
 
     def test_project_used_last_comes_last(self) -> None:
@@ -139,7 +139,7 @@ class ListingTest(Sandbox):
         self.both(SECOND, "2026-01-02", "/made/shop")
         self.both(THIRD, "2026-01-03", "/made/zoo")
         self.harvest()
-        headings = [line for line in self.listed().splitlines() if line.startswith("/")]
+        headings = [line for line in self.listed("-l").splitlines() if line.startswith("/")]
         self.assertEqual(
             headings,
             [
@@ -152,15 +152,15 @@ class ListingTest(Sandbox):
         self.both(FIRST, "2026-01-01", "/made/zoo")
         self.both(SECOND, "2026-01-02", "/made/zoo/.claude/worktrees/big-cats")
         self.harvest()
-        self.assertIn("/made/zoo: 2 summaries", self.listed())
+        self.assertIn("/made/zoo: 2 summaries", self.listed("-l"))
 
     def test_folder_comes_from_another_session_if_this_one_ended_elsewhere(self) -> None:
         self.both(FIRST, "2026-01-01", "/somewhere/else", project="-made-zoo")
         self.harvest()
-        self.assertIn("-made-zoo: 1 summary", self.listed())
+        self.assertIn("-made-zoo: 1 summary", self.listed("-l"))
         self.session(SECOND, "2026-01-02", "/made/zoo/docs", project="-made-zoo")
         self.harvest()
-        self.assertIn("/made/zoo: 1 summary", self.listed())
+        self.assertIn("/made/zoo: 1 summary", self.listed("-l"))
 
     def test_home_project(self) -> None:
         tree = "-made-my-zoo--claude-worktrees-cats"
@@ -177,13 +177,13 @@ class ListingTest(Sandbox):
         self.both(FIRST, "2026-01-01")
         self.session(SECOND, "2026-01-02")
         self.harvest()
-        self.assertTrue(self.listed().endswith("\n1 summary. 1 matching session has none.\n"))
+        self.assertTrue(self.listed("-l").endswith("\n1 summary. 1 matching session has none.\n"))
         self.transcript(
             record("user", "meta", "added", isMeta=True, sessionId=THIRD),
             name=f"-made-zoo/{THIRD}.jsonl",
         )
         self.harvest()
-        self.assertIn("1 matching session had nothing to summarise.", self.listed())
+        self.assertIn("1 matching session had nothing to summarise.", self.listed("-l"))
 
     def test_short_has_a_line_for_each_session_in_order_of_time(self) -> None:
         self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count them all")
@@ -197,7 +197,7 @@ class ListingTest(Sandbox):
         )
         self.harvest()
         self.assertEqual(
-            self.listed("--short"),
+            self.listed(),
             """\
 2026-01-01  30000000  zoo                       Count them all
 2026-01-02  20000000  …y-long-name-of-a-folder  Title 2
@@ -208,19 +208,19 @@ class ListingTest(Sandbox):
 3 summaries. 1 matching session has none. 1 matching session had nothing to summarise.
 """,
         )
-        one = self.listed("--short", "--project", "zoo", "--until", "2026-01-01")
+        one = self.listed("--project", "zoo", "--until", "2026-01-01")
         self.assertEqual(one.splitlines()[0], "2026-01-01  30000000  zoo  Count them all")
-        self.assertEqual(self.listed("--short", "--since", "2026-01-05").count("\n"), 3)
+        self.assertEqual(self.listed("--since", "2026-01-05").count("\n"), 3)
 
     def test_short_cuts_lines_to_a_terminal_and_not_otherwise(self) -> None:
         self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count " * 40)
         self.harvest()
         with mock.patch.dict(os.environ, COLUMNS="50"):
-            line, *_ = self.listed("--short").splitlines()
+            line, *_ = self.listed().splitlines()
             self.assertEqual(line, "2026-01-01  30000000  zoo  Count Count Count Coun…")
         elsewhere = mock.patch("os.get_terminal_size", side_effect=OSError)
         with elsewhere, mock.patch.dict(os.environ, COLUMNS="0"):
-            line, *_ = self.listed("--short").splitlines()
+            line, *_ = self.listed().splitlines()
             self.assertTrue(line.endswith("Count " * 39 + "Count"))
 
     def test_short_allows_for_characters_that_take_two_columns(self) -> None:
@@ -229,7 +229,7 @@ class ListingTest(Sandbox):
         self.summary(SECOND, other, headline="Count")
         self.harvest()
         with mock.patch.dict(os.environ, COLUMNS="50"):
-            wide, other, *_ = self.listed("--short").splitlines()
+            wide, other, *_ = self.listed().splitlines()
         # 30 columns before the name, 9 characters of two columns each, and one for the "…"
         self.assertEqual(wide, f"2026-01-01  30000000  zoo     {'海' * 9}…")
         self.assertEqual(other, "2026-01-02  20000000  動物園  Count")
@@ -240,7 +240,7 @@ class ListingTest(Sandbox):
     def test_short_prints_no_control_characters(self) -> None:
         self.session("\x1b[31m-made-up", "2026-01-01")
         self.harvest()
-        self.assertNotIn("\x1b", self.listed("--short"))
+        self.assertNotIn("\x1b", self.listed())
 
     def test_short_shows_enough_of_each_id_to_tell_it_from_all_others(self) -> None:
         close = f"{FIRST[:-1]}1"
@@ -248,60 +248,88 @@ class ListingTest(Sandbox):
         self.both(close, "2026-01-02")
         self.both(SECOND, "2026-01-03")
         self.harvest()
-        only, *_ = self.listed("--short", "--until", "2026-01-01").splitlines()
+        only, *_ = self.listed("--until", "2026-01-01").splitlines()
         self.assertEqual(only.split()[1], FIRST)
-        for line in self.listed("--short").splitlines()[:3]:
+        for line in self.listed().splitlines()[:3]:
             code, out, _ = self.run_command("show", line.split()[1])
             self.assertEqual((code, out[:10]), (0, line[:10]))
 
-    def test_short_and_full_exclude_each_other(self) -> None:
-        with self.assertRaises(SystemExit) as stopped:
-            self.run_command("list", "--short", "--full")
-        self.assertEqual(stopped.exception.code, 2)
+    def test_ways_to_ask_for_each_format(self) -> None:
+        self.both(FIRST, "2026-01-01")
+        self.session(SECOND, "2026-01-02")
+        self.harvest()
+        formats = [self.listed(), self.listed("-l"), self.listed("-ll")]
+        self.assertEqual(len(set(formats)), 3)
+        for arguments, expected in (
+            (("list",), 0),
+            (("list", "-l"), 1),
+            (("ls", "--long"), 1),
+            (("list", "-ll"), 2),
+            (("ls", "-l", "-l"), 2),
+            (("ls", "--long", "--long"), 2),
+            (("ls", "-lll"), 2),
+        ):
+            with self.subTest(arguments):
+                self.assertEqual(self.run_command(*arguments), (0, formats[expected], ""))
+
+    def test_options_of_0_1_0_are_refused(self) -> None:
+        for option in ("--short", "--full"):
+            with self.subTest(option), self.assertRaises(SystemExit) as stopped:
+                self.run_command("ls", option)
+            self.assertEqual(stopped.exception.code, 2)
+
+    def test_short_lists_sessions_when_none_has_a_summary(self) -> None:
+        self.session(FIRST, "2026-01-01")
+        self.harvest()
+        self.assertEqual(
+            self.listed(),
+            "2026-01-01  30000000  zoo  (no summary) Title 3\n\n"
+            "0 summaries. 1 matching session has none.\n",
+        )
 
     def test_nothing_to_list(self) -> None:
         self.session(FIRST, "2026-01-01")
         self.harvest()
         self.assertEqual(
-            self.run_command("list")[:2], (1, "0 summaries. 1 matching session has none.\n")
+            self.run_command("ls", "-l")[:2], (1, "0 summaries. 1 matching session has none.\n")
         )
         self.assertEqual(
-            self.run_command("list", "--project", "aquarium")[:2], (1, "nothing found\n")
+            self.run_command("ls", "-l", "--project", "aquarium")[:2], (1, "nothing found\n")
         )
 
     def test_out_of_date_summary_says_so(self) -> None:
         self.both(FIRST, "2026-01-01")
         self.harvest()
-        self.assertNotIn("Out of date", self.listed())
+        self.assertNotIn("Out of date", self.listed("-l"))
         self.session(FIRST, "2026-01-01", said="something more")
         self.summary(FIRST, "-made-zoo", said="what was said before")
         self.harvest()
-        self.assertIn("    Out of date: the session has gone on since.\n", self.listed())
+        self.assertIn("    Out of date: the session has gone on since.\n", self.listed("-l"))
 
     def test_damaged_summary_is_reported_if_its_session_matches(self) -> None:
         self.both(FIRST, "2026-01-01")
         damaged = self.both(SECOND, "2026-01-02", "/made/shop")
         self.harvest()
         damaged.write_text(json.dumps({"goal": "only"}))
-        code, out, err = self.run_command("list")
+        code, out, err = self.run_command("ls", "-l")
         self.assertEqual(code, 1)
         self.assertIn(SECOND, err)
         self.assertIn(FIRST, out)
         self.assertIn("1 matching session has none", out)
-        self.listed("--project", "zoo")  # which reports nothing
+        self.listed("-l", "--project", "zoo")  # which reports nothing
 
     def test_long_text_is_wrapped_and_names_stay_whole(self) -> None:
         project = self.session(FIRST, "2026-01-01")
         name = "a-very-long/" * 12
         self.summary(FIRST, project, goal=f"{'word ' * 40}{name}\x1b[31m")
         self.harvest()
-        out = self.listed()
+        out = self.listed("-l")
         self.assertIn(f"      {name}", out)
         self.assertNotIn("\x1b", out)
         self.assertTrue(all(len(line) <= 100 for line in out.splitlines() if name not in line))
         with mock.patch.dict(os.environ, COLUMNS="60"):
             self.assertTrue(
-                all(len(line) <= 60 for line in self.listed().splitlines() if name not in line)
+                all(len(line) <= 60 for line in self.listed("-l").splitlines() if name not in line)
             )
 
     def test_very_narrow_terminal_still_gets_whole_words(self) -> None:
@@ -309,7 +337,7 @@ class ListingTest(Sandbox):
         self.summary(FIRST, project, goal="Count every walrus in the zoo.")
         self.harvest()
         with mock.patch.dict(os.environ, COLUMNS="3"):
-            self.assertIn("    Goal: Count every walrus in the zoo.\n", self.listed())
+            self.assertIn("    Goal: Count every walrus in the zoo.\n", self.listed("-l"))
 
     def test_title_is_printed_without_control_characters(self) -> None:
         project = self.both(FIRST, "2026-01-01").parent.name
@@ -319,14 +347,14 @@ class ListingTest(Sandbox):
             name=f"{project}/{FIRST}.jsonl",
         )
         self.harvest()
-        self.assertIn("  Red [31m zoo\n", self.listed())
+        self.assertIn("  Red [31m zoo\n", self.listed("-l"))
 
     def test_home_folder_is_shortened(self) -> None:
         self.both(FIRST, "2026-01-01", "/made/tom/zoo")
         self.both(SECOND, "2026-01-02", "/made/tomcat/zoo")
         self.harvest()
         with mock.patch.object(Path, "home", return_value=Path("/made/tom")):
-            out = self.listed()
+            out = self.listed("-l")
         self.assertIn("~/zoo: 1 summary", out)
         self.assertIn("/made/tomcat/zoo: 1 summary", out)
 
@@ -334,7 +362,7 @@ class ListingTest(Sandbox):
         self.both(FIRST, "2026-01-01", "/made/my.zoo")
         self.both(SECOND, "2026-01-02", "/made/my-zoo")
         self.harvest()
-        self.assertTrue(self.listed().startswith("-made-my-zoo: 2 summaries"))
+        self.assertTrue(self.listed("-l").startswith("-made-my-zoo: 2 summaries"))
 
     def test_unreadable_folder_is_reported(self) -> None:
         self.both(FIRST, "2026-01-01")
@@ -342,19 +370,19 @@ class ListingTest(Sandbox):
         self.harvest()
         closed.chmod(0)
         self.addCleanup(closed.chmod, 0o700)
-        code, out, err = self.run_command("list")
+        code, out, err = self.run_command("ls", "-l")
         self.assertEqual(code, 1)
         self.assertEqual(err, "summaries not loaded: archive/-made-shop: Permission denied\n")
         self.assertIn("1 matching session has none.", out)
         self.assertIn("summaries not loaded", self.run_command("summarise", SECOND)[2])
-        self.listed("--project", "zoo")  # which reports nothing, as none is missing there
+        self.listed("-l", "--project", "zoo")  # which reports nothing, as none is missing there
 
     def test_unreadable_archive_is_reported(self) -> None:
         self.both(FIRST, "2026-01-01")
         self.harvest()
         self.archive.chmod(0)
         self.addCleanup(self.archive.chmod, 0o700)
-        code, _, err = self.run_command("list")
+        code, _, err = self.run_command("ls", "-l")
         self.assertEqual((code, err), (1, "summaries not loaded: archive: Permission denied\n"))
 
     def test_summary_of_a_session_not_in_the_database_is_counted(self) -> None:
@@ -362,15 +390,15 @@ class ListingTest(Sandbox):
         self.summary(SECOND, project)
         self.harvest()
         stray = "1 more is for sessions not in the database."
-        self.assertIn(stray, self.listed())
-        self.assertNotIn(stray, self.listed("--project", "zoo"))
+        self.assertIn(stray, self.listed("-l"))
+        self.assertNotIn(stray, self.listed("-l", "--project", "zoo"))
 
     def test_only_summaries_of_sessions_not_in_the_database(self) -> None:
         (self.source / SESSION).unlink()
         self.summary(FIRST, "-made-zoo")
         self.run_command("harvest")
         self.assertEqual(
-            self.run_command("list"),
+            self.run_command("ls", "-l"),
             (1, "0 summaries. 1 more is for sessions not in the database.\n", ""),
         )
 
@@ -379,15 +407,15 @@ class ListingTest(Sandbox):
         damaged = self.summary(SECOND, project)
         self.harvest()
         damaged.write_text("{")
-        code, out, err = self.run_command("list")
+        code, out, err = self.run_command("ls", "-l")
         self.assertEqual(code, 1)
         self.assertIn(f"summary not loaded: {project}/{SECOND}", err)
         self.assertIn("1 summary. Every matching session has one.", out)
-        self.listed("--project", "zoo")  # which reports nothing
+        self.listed("-l", "--project", "zoo")  # which reports nothing
 
     def test_reader_that_stops_early_is_not_an_error(self) -> None:
         project = self.session(FIRST, "2026-01-01")
-        command = [sys.executable, "-m", "gleanings", "list", "--home", str(self.home)]
+        command = [sys.executable, "-m", "gleanings", "ls", "-l", "--home", str(self.home)]
         for words in (1, 100_000):  # less than Python holds back before it writes, and more
             self.summary(FIRST, project, goal="word " * words)
             self.harvest()

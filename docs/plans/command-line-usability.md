@@ -1,6 +1,6 @@
-# Plan: command-line usability, for 0.2.0   (proposed 2026-12-29)
+# Plan: command-line usability, for 0.2.0   (approved 2026-12-29)
 
-**Status:** proposed — Stage 1 of 4 starts once the plan is approved
+**Status:** in progress — Stage 2 of 4, not started
 
 ## Goal
 
@@ -69,17 +69,17 @@ Summaries: 40 of 42 sessions have one, and 1 is out of date.
 
 ---
 
-## Stage 1 — `ls`   [not started]
+## Stage 1 — `ls`   [done 2026-12-29]
 
 Model: Sonnet 5.6. The design is settled, and the three formats can be compared with today's output. A judgement, not a
 measured run.
 
-- [ ] Add the alias and the counted `-l`, and remove `--short` and `--full` — files: `cli.py`, `tests/test_listing.py`
-- [ ] Update the README, the brief and the help, with an entry under Changed in the changelog
+- [x] Add the alias and the counted `-l`, and remove `--short` and `--full` — files: `cli.py`, `tests/test_listing.py`
+- [x] Update the README, the brief and the help, with an entry under Changed in the changelog
 - Acceptance: on the real database, `ls`, `ls -l` and `ls -ll` print exactly what 0.1.0's `list --short`, `list` and
   `list --full` do; `list` prints what `ls` does; `--short` and `--full` are refused.
 
-## Stage 2 — The same dates everywhere   [not started]
+## Stage 2 — The same dates everywhere   [current]
 
 Model: Sonnet 5.6. One parser and one existing condition, both easy to test. A judgement, not a measured run.
 

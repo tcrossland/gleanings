@@ -5,7 +5,7 @@ harvest   copy new and changed transcripts, compressed, into an archive, and loa
 check     compare every transcript with its copy, byte by byte
 search    find sessions by the words in their prompts, replies, commands and summaries
 summarise write a summary of a session with a Claude model, which costs money
-list      list sessions' summaries by project, or every session on one line each
+ls        list sessions, one line for each, or their summaries by project (list is the same)
 show      print one session in full, and the command that resumes it
 """
 
@@ -291,12 +291,12 @@ def run_list(options: argparse.Namespace) -> int:
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
         print("nothing found")
         return 1
-    if options.short:
+    if not options.long:
         # A terminal's own width, and none when the output goes elsewhere, unless COLUMNS is set.
         print_long(describe_briefly(listing, shutil.get_terminal_size((0, 0)).columns or None))
         listed = listing.projects or listing.missing or listing.empty
     else:
-        print_long(describe_all(listing, options.full, width()))
+        print_long(describe_all(listing, options.long > 1, width()))
         listed = listing.projects
     return 0 if listed and not listing.unread else 1
 
@@ -325,9 +325,9 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     commands = parser.add_subparsers(required=True, metavar="command")
 
     def add(
-        name: str, run: Callable[[argparse.Namespace], int], about: str
+        name: str, run: Callable[[argparse.Namespace], int], about: str, *aliases: str
     ) -> argparse.ArgumentParser:
-        command = commands.add_parser(name, help=about, description=about)
+        command = commands.add_parser(name, aliases=aliases, help=about, description=about)
         command.set_defaults(run=run)
         command.add_argument("--home", type=folder, default=HOME, help=f"default: {HOME}")
         return command
@@ -357,15 +357,14 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         default=DEFAULT,
         help="default: %(default)s",
     )
-    lister = add(
-        "list", run_list, "list sessions' summaries by project, or every session on one line each"
-    )
-    length = lister.add_mutually_exclusive_group()
-    length.add_argument(
-        "--short", action="store_true", help="one line for each session, with a summary or without"
-    )
-    length.add_argument(
-        "--full", action="store_true", help="list decisions and what was left undone, too"
+    lister = add("ls", run_list, "list sessions, one line for each", "list")
+    lister.add_argument(
+        "-l",
+        "--long",
+        action="count",
+        default=0,
+        help="print summaries instead, by project, and only count the sessions without one; "
+        "-ll gives each summary in full",
     )
     shower = add("show", run_show, "print one session in full, and the command that resumes it")
     shower.add_argument("session", help="its id, or the start of it")

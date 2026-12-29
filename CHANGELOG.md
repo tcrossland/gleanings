@@ -4,6 +4,11 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+### Changed
+
+- `gleanings ls` is another name for `list`. Both now print one line for each session, as `list --short` did.
+- `ls -l` prints summaries by project, as `list` did, and `ls -ll` replaces `list --full`. `--short` and `--full` are gone.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
