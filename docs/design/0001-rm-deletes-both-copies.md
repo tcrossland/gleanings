@@ -21,8 +21,8 @@ about each session instead. Without any of these it only lists what would go.
   does.
 - It deletes nothing if any of the sessions has a running process, or if it can't tell. `-f` doesn't override that. The
   `claude` command speaks only for its own config folder, so that has to be the one deleted from.
-- It doesn't run while `summarise` does, which could store a summary of a session just deleted. A second lock sees to
-  that, as `summarise` can run for longer than `harvest` should have to wait.
+- It doesn't run while `summarise` does, which could store a summary of a session just deleted, or send one for a digest.
+  A second lock sees to that, as `summarise` can run for longer than `harvest` should have to wait.
 - It accepts only ids that are UUIDs, and follows no symlinks.
 - The database goes first and the archive's copies last. If `rm` is cut off, running it again finishes the job.
 

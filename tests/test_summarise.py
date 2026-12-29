@@ -193,6 +193,16 @@ class SummariseTest(WithClaude):
             self.assertIn("rm is running", self.refused("summarise", OWN, "--again", "--yes"))
         self.assertEqual(self.runs(), [])
 
+    def test_nothing_is_written_among_the_transcripts(self) -> None:
+        inside = self.source / "home"
+        shutil.move(self.home, inside)
+        before = snapshot(self.source)
+        for chosen in ((OWN,), ("--digest", "--since", "2026-01-01")):
+            said = self.refused("summarise", *chosen, "--yes", "--home", str(inside))
+            self.assertIn("must not be inside one another", said)
+        self.assertEqual(snapshot(self.source), before)
+        self.assertEqual(self.runs(), [])
+
     def test_again_without_yes_says_what_it_would_replace(self) -> None:
         self.summarise(OWN, "--yes")
         self.add_other()

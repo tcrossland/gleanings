@@ -1,9 +1,11 @@
 """The digest, with a stand-in for the claude command. Nothing here uses the network."""
 
+import fcntl
 import json
 import shutil
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gleanings import claude, digest
 from gleanings.digest import Digest, Item, accept, describe_digest, gaps, without_temporary
@@ -264,7 +266,29 @@ class DigestTest(WithClaude):
         self.assertIn("The walruses were counted", run["text"])
         self.assertNotIn("secret word", json.dumps(run["text"]))
         self.assertIn(digest.WRITER, run["arguments"])
-        self.assertEqual(snapshot(self.home), before)
+        after = snapshot(self.home)
+        self.assertEqual(after.pop(".summarising")[0], 0)  # the lock, which is empty
+        self.assertEqual(after, before)
+
+    def test_rm_is_kept_out_until_it_has_finished(self) -> None:
+        lock, held = self.home / ".summarising", []
+        self.digest()
+        self.assertFalse(lock.exists())  # it only gave the cost
+
+        def ask(*arguments: str) -> claude.Reply:
+            with lock.open("w") as other, self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.append(True)
+            return claude.Reply("PROJECT 1\nDONE: x\nOPEN:\nnone", "", 0.02)
+
+        with mock.patch("gleanings.claude.ask", ask):
+            self.assertEqual(self.digest("--yes")[0], 0)
+        self.assertEqual(held, [True])
+        with lock.open("w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            said = self.refused("summarise", "--digest", "--since", "2026-01-01", "--yes")
+        self.assertIn("rm is running", said)
+        self.assertEqual(self.runs(), [])
 
     def test_another_model(self) -> None:
         self.digest("--yes", "--model", "claude-haiku-5-5")

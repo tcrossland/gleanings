@@ -247,14 +247,18 @@ def whole_id(found: Sequence[str], given: str) -> str:
 
 
 def run_summarise(options: argparse.Namespace) -> int:
-    if options.digest:
-        return run_digest(options)
+    run = run_digest if options.digest else summarise_chosen
+    # Before the lock, which is a file. Sessions can still be summarised once their transcripts have
+    # gone.
+    if options.source.exists():
+        check_apart(options.source, options.home)
     if not (options.yes and options.home.is_dir()):
-        return summarise_chosen(options)
+        return run(options)
     os.umask(0o077)  # as in harvest
-    # Several can run at once, but not with rm, or one could store a summary of a deleted session.
+    # Several can run at once, but not with rm, or one could store or send a summary of a session
+    # that has been deleted.
     with locked(options.home, SUMMARISING, fcntl.LOCK_SH, "rm is running, so try again after it"):
-        return summarise_chosen(options)
+        return run(options)
 
 
 def run_digest(options: argparse.Namespace) -> int:
@@ -337,8 +341,6 @@ def summarise_chosen(options: argparse.Namespace) -> int:
     filters = chosen(options)
     if not options.sessions and filters == ("", date.min, date.max):
         raise Refused("say which sessions: give their ids, --project, --since or --until")
-    if options.source.exists():  # sessions can still be summarised once their transcripts have gone
-        check_apart(options.source, options.home)
     path, copies = options.home / "gleanings.db", (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(path)) as opened:
@@ -601,7 +603,7 @@ def run_rm(options: argparse.Namespace) -> int:
         print("Nothing has been deleted.")
         return incomplete
     os.umask(0o077)  # as in harvest
-    summarising = "summarise is running, and could store a summary after this. Try again after it"
+    summarising = "summarise is running, and could store or send a summary. Try again after it"
     alone = locked(options.home, SUMMARISING, fcntl.LOCK_EX, summarising)
     with sole_use(options.home), alone:
         with nothing_unread():  # looked for again, as a harvest may just have added a copy
