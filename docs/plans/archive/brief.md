@@ -1,6 +1,7 @@
 # Brief: gleanings
 
-2026-12-29. Status: accepted. The plan, now done, is [plans/archive/first-version.md](plans/archive/first-version.md).
+2026-12-29. Status: done, and no longer updated. The [README](../../../README.md) describes `gleanings` as it is now. The
+plan that built it is [first-version.md](first-version.md).
 
 ## What it is
 

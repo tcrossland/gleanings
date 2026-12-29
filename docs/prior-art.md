@@ -1,6 +1,6 @@
 # Prior art
 
-2026-12-29. Existing tools that archive or search Claude Code transcripts, compared with [the brief](brief.md).
+2026-12-29. Existing tools that archive or search Claude Code transcripts, compared with [the brief](plans/archive/brief.md).
 
 **Decision: build a small tool.** Several projects do more than the brief asks. None of those examined is small enough
 to read in full while also keeping exact copies of transcripts, masking credentials in search and recording cost.

@@ -4,7 +4,7 @@
 
 ## Goal
 
-Build `gleanings` as [the brief](../../brief.md) describes it: an archive of compressed transcripts, a searchable database
+Build `gleanings` as [the brief](brief.md) describes it: an archive of compressed transcripts, a searchable database
 built from the archive, and summaries on request. Each stage merges on its own and is useful without the next.
 
 ## Out of scope
