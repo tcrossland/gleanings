@@ -111,15 +111,10 @@ headlines too, is an estimated $0.53.
 
 ## Deviations
 
-- 2026-12-29 — Stage 3's first step, so far: a title line was added to the transcript of one made-up session in the app
-  (Claude Code 2.1.358), and everything before it was unchanged. The app, which keeps the title in a file of its own,
-  still showed the old title before a restart, and after one. Claude Code itself writes the title again at every turn, so
-  a changed one might not last once the session is resumed; that wasn't tested. Work on the stage has stopped, as
-  planned, for the user to decide whether to keep the command.
-- 2026-12-29 — also on this branch, two fixes outside the plan: `harvest` passes over `permission-mode` records, and names
-  the right version of Claude Code for anything unfamiliar that comes before the first version in a transcript. Each of
-  four faults put into them made a test fail. Checks on `c6d3d30`: `python3.15 -m unittest`, 140 tests passed;
-  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean.
+- 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
+  were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
+  and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,
+  the prompts, the ending and the passages behind the headline. The user accepted the headlines, which closed the stage.
 - 2026-12-29 — Stage 1's checks, on `b270978`: `python3.15 -m unittest`, 129 tests passed; Ruff's check and format, clean.
 - 2026-12-29 — Stage 2's checks, on `4a87303`: `python3.15 -m unittest`, 133 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 15 faults put into the new code made a
@@ -132,10 +127,17 @@ headlines too, is an estimated $0.53.
 - 2026-12-29 — all three fixed, each with tests, and checked against its finding without another review. On
   `b217480`: `python3.15 -m unittest`, 138 tests passed; Ruff's check and format, clean. Each of 17 faults put
   into the fixes made a test fail, and the tidying changed none of the 20 trial headlines.
-- 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
-  were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
-  and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,
-  the prompts, the ending and the passages behind the headline. The user accepted the headlines, which closed the stage.
+- 2026-12-29 — Stage 3's first step: a title line was added to the transcript of one made-up session in the app
+  (Claude Code 2.1.358), and everything before it was unchanged. The app, which keeps the title in a file of its own,
+  still showed the old title before a restart, and after one. Claude Code itself writes the title again at every turn, so
+  a changed one might not last once the session is resumed; that wasn't tested. Work on the stage has stopped, as
+  planned, for the user to decide whether to keep the command.
+- 2026-12-29 — also on this branch, two fixes outside the plan: `harvest` passes over `permission-mode` records, and names
+  the right version of Claude Code for anything unfamiliar that comes before the first version in a transcript. Each of
+  four faults put into them made a test fail. Checks on `c6d3d30`: `python3.15 -m unittest`, 140 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean.
+- 2026-12-29 — review: light, 8cb19a7..236bc5d, 24 s, 44,232 tokens, 1 Suggestion
+  - Suggestion · docs/plans/archive/headline.md · the latest entries under Deviations came before earlier ones
 
 ## Decisions
 
