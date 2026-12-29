@@ -1,6 +1,6 @@
 # Plan: compare Haiku with Sonnet for summaries   (approved 2026-12-29)
 
-**Status:** in progress — Stage 1 of 3
+**Status:** in progress — Stage 3 of 3, waiting for a decision that the rule leaves open
 
 ## Goal
 
@@ -37,33 +37,33 @@ takes about 640,000 tokens of text in Claude Code, which isn't in these figures.
 
 ---
 
-## Stage 1 — Write the summaries   [current]
+## Stage 1 — Write the summaries   [done]
 
 Model: whichever runs the session, as the commands are fixed. A judgement, not a measured run.
 
-- [ ] Make two trial homes outside the repository, one for each model, each with a copy of the database and an empty
+- [x] Make two trial homes outside the repository, one for each model, each with a copy of the database and an empty
       archive. `summarise --home` then writes there, and the real summaries aren't touched
-- [ ] Send the nine shorter sessions to both models
-- [ ] Stop and ask if those cost more than $0.80. Otherwise send the longest
+- [x] Send the nine shorter sessions to both models
+- [x] Stop and ask if those cost more than $0.80. Otherwise send the longest
 - Acceptance: twenty new summaries, or a recorded reason for each one missing; the real archive's summaries and database
   are unchanged; no file is added under `~/.claude/projects`; the cost that claude reports is recorded.
 
-## Stage 2 — Read them blind   [not started]
+## Stage 2 — Read them blind   [done]
 
 Model: Opus 5.6, as this turns on judgement over long texts.
 
-- [ ] Have a script label each session's three summaries A, B and C in random order, and keep the key in a separate file
+- [x] Have a script label each session's three summaries A, B and C in random order, and keep the key in a separate file
       that no reader is given
-- [ ] Read each session, then score its three summaries. Subagents take the five longest
-- [ ] Give the user two or three sessions that they remember well, to rank blind. The readers are Claude models judging
+- [x] Read each session, then score its three summaries. Subagents take the five longest
+- [x] Give the user two or three sessions that they remember well, to rank blind. The readers are Claude models judging
       Claude models, and this checks them
-- [ ] Open the key only once every score is written down
+- [x] Open the key only once every score is written down
 - Acceptance: for every summary, a count of each of these, with the evidence for it:
   - an outcome or decision that is wrong or invented
   - a large piece of work that is missing
   - an item under "left undone" that wasn't open
 
-## Stage 3 — Decide   [not started]
+## Stage 3 — Decide   [current]
 
 Model: Sonnet 5.6 is enough, as the rule is set here and a change of default is small.
 
@@ -83,12 +83,53 @@ than it says.
 - [ ] Ask the user whether to delete the trial homes, which hold private text
 - Acceptance: the backlog item is closed, and the decision follows from the table.
 
+### Results
+
+"Saved" is the Haiku summary that each session already had. Sessions are numbered from shortest to longest.
+
+| | Saved Haiku | New Haiku | Sonnet |
+| --- | --- | --- | --- |
+| Sessions with a clear serious fault | 1 (session 10) | 3 (8, 9, 10) | 0 |
+| Sessions with a borderline one | 2 (1, 9) | 0 | 0 |
+| "Left undone" items that weren't open | 7 of 33 | 10 of 38 | 0 of 16 |
+| Sessions where nothing was listed although something was open | 0 | 0 | 3 (2, 3, 5) |
+| Cost of the ten, as claude reports it | not measured here | $0.30 | $1.43 |
+
+The clear faults are mostly large pieces of work left out. The borderline ones are a harmless slip in the order of two
+steps (session 1), and work credited to the session that was done elsewhere (session 9). They were marked borderline
+before the key was opened, but not settled, and the result depends on them:
+
+| Borderline faults counted | Default under the rule |
+| --- | --- |
+| Neither, or only session 1's | Haiku 5.5 |
+| Only session 9's | Haiku 5.5, and Sonnet 5.6 for sessions over 100,000 tokens |
+| Both | Sonnet 5.6 |
+
+Blind rankings, best first:
+
+| Session | User | Readers |
+| --- | --- | --- |
+| 8 | Sonnet, saved, new | Sonnet, saved, new |
+| 9 | saved, new, Sonnet | Sonnet, saved, new |
+| 10 | saved, Sonnet, new | Sonnet, saved, new |
+
+The user and the readers agree on session 8. On the two longest, the user put a Haiku summary first and the readers put
+Sonnet's first.
+
 ---
 
 ## Deviations
 
 - 2026-12-29 — before approval, the method was tried on made-up data with a stand-in for `claude`. `--home` keeps each
   model's summaries apart, and the main home's summary is unchanged, so no new code is needed.
+- 2026-12-29 — Stage 1: all twenty summaries came back, for $1.73 in all. The nine shorter sessions cost $0.57, under the
+  $0.80 limit. The real summaries and database have the same checksums as before, and no file was added under
+  `~/.claude/projects`.
+- 2026-12-29 — Stage 2: four subagents read all ten sessions, not only the five longest, because the main session had
+  already seen parts of some saved summaries. They used about 824,000 tokens. Every serious fault they reported was
+  checked against the session before the key was opened.
+- 2026-12-29 — Stage 2: the scoring instructions didn't say whether a step that Claude raised, but the user never asked
+  for, is open. Before the key was opened, it was ruled open for every summary.
 
 ## Decisions
 
