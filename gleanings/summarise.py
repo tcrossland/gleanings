@@ -73,11 +73,14 @@ UNDONE:
 - ...
 HEADLINE: ..."""
 
+# The headline's label may be in bold, indented or in another case. It is the only part that can be
+# missing, so nothing else would notice, and it would be taken for part of what was left undone.
 FORM = re.compile(
     r"GOAL:(?P<goal>.*)^OUTCOME:(?P<outcome>.*)^DECISIONS:(?P<decisions>.*)^UNDONE:(?P<undone>.*?)"
-    r"(?:^HEADLINE:(?P<headline>.*))?",
+    r"(?:^[ \t]*\**(?i:HEADLINE)\**[ \t]*:\**(?P<headline>.*))?",
     re.DOTALL | re.MULTILINE,
 )
+QUOTED = re.compile(r"""\*\*([^*]+)\*\*|"([^"]+)"|'([^']+)'|“([^“”]+)”|‘([^‘’]+)’""")
 
 SESSIONS = f"""
 SELECT s.id, s.project, substr(s.started, 1, 10), ifnull(s.title, '') FROM sessions s
@@ -157,6 +160,18 @@ def items(text: str) -> tuple[str, ...]:
     return tuple(" ".join(item.split()) for item in found if item.strip())
 
 
+def tidy(text: str) -> str:
+    """The first line of a headline, without a dash before it, quotes round it or a full stop."""
+    first, *_ = text.strip().splitlines() or [""]
+    line = without_stop(" ".join(first.split()).removeprefix("- "))
+    quoted = QUOTED.fullmatch(line)
+    return without_stop(quoted[quoted.lastindex]).strip() if quoted else line
+
+
+def without_stop(text: str) -> str:
+    return text if text.endswith("..") else text.removesuffix(".")
+
+
 def accept(session: Session, model: str, answer: str) -> Summary:
     """The summary in an answer. Raises ValueError unless every part but the headline is there.
 
@@ -168,7 +183,6 @@ def accept(session: Session, model: str, answer: str) -> Summary:
     goal, outcome = (" ".join(form[part].split()) for part in ("goal", "outcome"))
     if not (goal and outcome):
         raise ValueError("the summary came back without a goal or an outcome")
-    headline, *_ = (form["headline"] or "").strip().splitlines() or [""]
     now = f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}"
     return Summary(
         session=session.id,
@@ -179,7 +193,7 @@ def accept(session: Session, model: str, answer: str) -> Summary:
         outcome=outcome,
         decisions=items(form["decisions"]),
         undone=items(form["undone"]),
-        headline=" ".join(headline.split()),
+        headline=tidy(form["headline"] or ""),
     )
 
 

@@ -386,6 +386,45 @@ class HeadlineTest(unittest.TestCase):
                 summary = self.accept(answer(undone="- Feed them") + ending)
                 self.assertEqual((summary.undone, summary.headline), (("Feed them",), ""))
 
+    def test_label_may_take_other_forms(self) -> None:
+        for label in (
+            "**HEADLINE:** ",
+            "**Headline**: ",
+            "Headline: ",
+            "  HEADLINE: ",
+            "HEADLINE :",
+        ):
+            for undone, expected in (("- Feed them", ("Feed them",)), ("none", ())):
+                with self.subTest(label, undone=undone):
+                    summary = self.accept(f"{answer(undone=undone)}\n{label}Count the walruses")
+                    self.assertEqual(summary.undone, expected)
+                    self.assertEqual(summary.headline, "Count the walruses")
+
+    def test_item_about_a_headline_is_still_an_item(self) -> None:
+        undone = "- Headline: choose one\n- Write the headline: soon"
+        summary = self.accept(answer(undone=undone) + "\nHEADLINE: Count the walruses")
+        self.assertEqual(summary.undone, ("Headline: choose one", "Write the headline: soon"))
+        self.assertEqual(summary.headline, "Count the walruses")
+
+    def test_what_surrounds_a_headline_is_dropped(self) -> None:
+        for given in ("{}.", '"{}"', '"{}."', '"{}".', "'{}'", "“{}”", "‘{}’", "**{}**", "\n- {}"):
+            with self.subTest(given):
+                headline = given.format("Count the walruses")
+                summary = self.accept(f"{answer()}\nHEADLINE: {headline}")
+                self.assertEqual(summary.headline, "Count the walruses")
+
+    def test_what_belongs_to_a_headline_is_kept(self) -> None:
+        for headline in (
+            '"Walrus" renamed to "otter"',
+            "`list` shows walruses",
+            "--full lists the walrus's food",
+            ".gitignore for docs/**",
+            "Counting walruses...",
+        ):
+            with self.subTest(headline):
+                summary = self.accept(f"{answer()}\nHEADLINE: {headline}")
+                self.assertEqual(summary.headline, headline)
+
     def test_only_one_line_is_taken(self) -> None:
         for given in ("Count  the walruses\n\nI hope this helps.", "\nCount the walruses"):
             with self.subTest(given):
