@@ -9,7 +9,7 @@ BREAK = r"(?:\s|\\[nr])"  # in text, or as a string in code spells it
 
 # Credentials that can be told by their form, as each provider publishes it.
 FORMS = {
-    "Anthropic, OpenAI": r"\bsk-(?=[\w-]*\d)[\w-]{20,}",
+    "Anthropic, OpenAI": r"\bsk-(?=[\w-]{0,100}\d)[\w-]{20,}",
     "AWS": r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
     "DigitalOcean": r"\bdo[opr]_v1_[a-f0-9]{64}",
     "GitHub": r"\b(?:gh[opsur]_|github_pat_)[\w.-]{20,}",
@@ -23,18 +23,23 @@ FORMS = {
     "Stripe": r"\b(?:[rs]k_(?:live|test)_\w{16,}|whsec_[\w+/=]{16,})",
     "JSON Web Token": r"(?<![\w-])eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]*",
     # Whole, or cut short: then any header lines, and a long line of the key with what follows it.
+    # The repeats that end in "+" never give back what they took. Without that, a few lines that
+    # look like headers could be divided up in so many ways that a match took for ever.
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-    r"(?:(?s:.*?)-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-    rf"|(?:{BREAK}+[\w-]+:[^\n\\]*)*{BREAK}*[\w+/=]{{20,}}(?:{BREAK}+[\w+/=]+)*)",
+    r"(?:(?s:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+    rf"|(?:{BREAK}++[\w-]++:[^\n\\]*+)*+{BREAK}*+[\w+/=]{{20,}}+(?:{BREAK}++[\w+/=]++)*+)",
 }
 
-# Credentials that can be told by what is around them, which is kept. Whatever follows one without
-# a space or a quote is hidden with it, since a password can hold any other character.
+# Credentials that can be told by what is around them, which is kept. Once one is found, all of it
+# up to a space, a quote or a backslash is hidden, since a password can hold any other character.
 CONTEXTS = {
-    "password in a URL": r"(?P<url>://[^\s:/@]*:)[^\s/@]+(?=@)",
+    # Up to the last "@" before a slash, as a password can hold one. A port before a quote isn't a
+    # password. One with a slash in it, which a URL shouldn't have, is missed.
+    "password in a URL": r"""(?P<url>://[^\s:/@]*:)(?!\d+["'\\])[^\s/]+(?=@)""",
     "Authorization header": r"(?P<header>\b(?:bearer|basic)\s+)(?=[\w.~+/-]{16})[^\s\"'\\]+",
-    # A name for a secret, then a long value with both a letter and a digit in it. In JSON within a
-    # shell command, the quotes around them are escaped.
+    # A name for a secret, then a long value with both a letter and a digit in it. To leave code
+    # alone, its first 12 characters must be letters, digits or any of "_./+-", so a password with
+    # others there is missed. In JSON within a shell command, the quotes are escaped.
     "named value": r"(?P<name>(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key)[\w-]{0,40}"
     r"""\\*["']?\s*[:=]\s*\\*["']?)"""
     r"(?=[A-Za-z_./+-]*\d)(?=[\d_./+-]*[A-Za-z])(?=[\w./+-]{12})[^\s\"'\\]+",

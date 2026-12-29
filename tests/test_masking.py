@@ -17,6 +17,7 @@ class MaskingTest(unittest.TestCase):
             "task-management-and-other-long-names",
             "https://example.com/funds/some-global-bond-factsheet-2026.pdf",
             "a key starts with -----BEGIN PRIVATE KEY----- and then its own text",
+            '{"url":"http://localhost:8080","email":"someone@example.com"}',
             "commit 0123456789abcdef0123456789abcdef01234567",
         ):
             self.assertEqual(mask(text), text)
@@ -28,9 +29,18 @@ class MaskingTest(unittest.TestCase):
             with self.subTest(end):
                 self.assertEqual(mask(end.join([start, *lines])), "[masked]")
 
-    def test_long_repetitive_text_is_quick(self) -> None:
-        for text in ("token_", "eyJ-", "eyJa.", "://a:", "-----BEGIN PRIVATE KEY-----\n"):
-            with self.subTest(text):
+    def test_awkward_text_is_quick(self) -> None:
+        begin = "-----BEGIN PRIVATE KEY-----\n"
+        texts = [
+            text * (240_000 // len(text))
+            for text in ("token_", "sk-", "eyJ-", "eyJa.", "://a:", begin, begin + "a: b\n")
+        ]
+        texts += [
+            begin + line * 5_000 + "end."
+            for line in ("a: ", "a: \\n", "level: info: x\n", "x\r\n", " ", "\\n", "Q7Q7 ")
+        ]
+        for text in texts:
+            with self.subTest(text[:50]):
                 started = time.perf_counter()
-                mask(text * (60_000 // len(text)))
+                mask(text)
                 self.assertLess(time.perf_counter() - started, 1)
