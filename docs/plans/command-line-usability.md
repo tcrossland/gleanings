@@ -1,6 +1,6 @@
 # Plan: command-line usability, for 0.2.0   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 4, not started
+**Status:** in progress — Stage 3 of 4, built; the look is still to be accepted
 
 ## Goal
 
@@ -40,8 +40,9 @@ so the README and the help say that `-l` does more than add detail.
 started, although `--since` and `--until` go by the end, so `--since 2026-01-10` can list a session under 2026-01-09.
 That can happen to 146 of 668 sessions, which end on a later day than they start. `show` still gives both times.
 
-**Highlighting.** Bold for the line that names a session, for a project's heading in `ls -l`, and for each speaker's
-line in `show`. A colour for the matched words in the extracts that `search` prints.
+**Highlighting.** Bold for the line that names a session and for each speaker's line in `show`, and bold with an
+underline for a project's heading in `ls -l`. Red for the matched words in the extracts that `search` prints. `ls` alone
+has none, as every line of it names a session.
 
 - Only when the output is a terminal, `NO_COLOR` is unset or empty, and `TERM` isn't `dumb`. Otherwise the output is the
   same, byte for byte, as without this feature.
@@ -99,14 +100,15 @@ Model: Sonnet 5.6. One parser and one existing condition, both easy to test. A j
 Model: Opus 5.6. The look is a visual judgement, and there are many places where an escape code could go wrong. A
 judgement, not a measured run.
 
-- [ ] Decide in one place whether to style, from the stream and the environment, and pass that in, so that the functions
+- [x] Decide in one place whether to style, from the stream and the environment, and pass that in, so that the functions
       that build the text stay pure — files: `outcome.py`, `cli.py`
-- [ ] Style names, headings and speakers — files: `listing.py`, `showing.py`, `cli.py`
-- [ ] Have `search` keep which words matched — files: `search.py`, `cli.py`
-- [ ] Tests: plain when piped, with `NO_COLOR` and with `TERM=dumb`; styled in a pseudo-terminal; a transcript that holds
+- [x] Style names, headings and speakers — files: `listing.py`, `showing.py`, `cli.py`
+- [x] Have `search` keep which words matched — files: `search.py`, `cli.py`
+- [x] Tests: plain when piped, with `NO_COLOR` and with `TERM=dumb`; styled in a pseudo-terminal; a transcript that holds
       escape codes and the marks themselves; lines cut and wrapped at the same places with and without styles
-- [ ] Choose the colour by looking at it on a light and a dark background, then show the user
-- [ ] Update the README and the changelog
+- [x] Choose the colour by looking at it on a light and a dark background
+- [x] Update the README and the changelog
+- [ ] Show the user the look, and have it accepted
 - Acceptance: on the real database, output that is piped is the same as before the stage; styled output with its codes
   removed is the same as plain; the user accepts the look.
 
@@ -154,10 +156,19 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
 - 2026-12-29 — all three fixed in `b4090e1`, and checked against the findings without another review, as there was no Warning.
   Three faults put into the fixes each made a test fail. On `b4090e1`: `python3.15 -m unittest`, run a module at a time, 204
   tests passed; Ruff's check and format, clean.
+- 2026-12-29 — Stage 3's checks, on `90e19c9`: `python3.15 -m unittest`, run a module at a time, 213 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 16 faults put into the code made a test
+  fail, two of them only after a test was added. On the real database, 46 commands (`search`, `ls`, `show`, `summarise`
+  without `--yes`) printed the same bytes as before the stage when piped, and in a terminal with `NO_COLOR=1`. In a
+  terminal without it, they printed the same once the codes were removed.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
   first two change, and `status` depends on none of them.
 - 2026-12-29 — `status` always exits with 0 when it could read everything — because `check` is the command for scripts.
+- 2026-12-29 — red for matches — because, of five colours in macOS Terminal's own palette, only red and magenta could be
+  read on white, and red had the better contrast there: 5.5 to 1, and 5.7 to 1 on black in its bright form.
+- 2026-12-29 — an underline for a project's heading — because in bold alone it looked like the names of the sessions
+  below it.
 
 ## Corrections
