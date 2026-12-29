@@ -82,6 +82,9 @@ nothing for three sessions that did have something open. Choose it with `--model
 that date it costs 20 times as much, or 4 times when the text sent for a session is over 100,000 tokens. Run `summarise`
 without `--yes` to see the estimate for either model.
 
+Haiku can also leave large pieces of work out of a very long session. On 2026-12-29 Sonnet's summaries of the seven
+longest sessions tried, all over 500,000 characters, were each better than Haiku's.
+
 Each summary is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through
 them too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its
 file first.
