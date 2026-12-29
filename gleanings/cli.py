@@ -138,6 +138,8 @@ def dollars(amount: float) -> str:
 def run_summarise(options: argparse.Namespace) -> int:
     if not (options.sessions or options.project or options.since > date.min):
         raise Refused("say which sessions: give their ids, --project or --since")
+    if options.source.exists():  # sessions can still be summarised once their transcripts have gone
+        check_apart(options.source, options.home)
     path, copies = options.home / "gleanings.db", (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(path)) as opened:
@@ -146,6 +148,8 @@ def run_summarise(options: argparse.Namespace) -> int:
         raise Refused(str(error)) from error
     if planned.unknown:
         raise Refused(f"no such session among those chosen: {', '.join(planned.unknown)}")
+    for line in planned.unread:
+        print(visible(line), file=sys.stderr)
     if options.sessions:
         for session, summary in planned.current:
             show(session, summary)
@@ -170,19 +174,22 @@ def run_summarise(options: argparse.Namespace) -> int:
 def send(sessions: tuple[Session, ...], copies: Path, path: Path, model: str) -> Outcome:
     """Summarise sessions, show each summary as it comes, and load them into the database."""
     os.umask(0o077)
-    spent, problems = 0.0, []
+    costs, problems = [], []
     with closing(summarise_all(sessions, copies, model)) as results:  # so that Ctrl-C stops them
         for result in results:
-            spent += result.cost
+            costs.append(result.cost)
             if result.summary:
                 show(result.session, result.summary)
             else:
                 problem = one_line(result.problem)
                 problems.append(f"not summarised: {result.session.id}: {problem}")
+    known = [cost for cost in costs if cost is not None]
+    uncounted = len(costs) - len(known)
+    but = f", not counting {uncounted} session(s) whose cost isn't known" if uncounted else ""
     done = Outcome(
         Counter(summarised=len(sessions) - len(problems)),
         tuple(problems),
-        (f"cost, as claude reports it: {dollars(spent)}",),
+        (f"cost, as claude reports it: {dollars(sum(known))}{but}",),
     )
     try:
         with sole_use(path.parent):
@@ -207,13 +214,8 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         command.add_argument("--home", type=folder, default=HOME, help=f"default: {HOME}")
         return command
 
-    for name, run, about in (
-        ("harvest", run_harvest, "copy new and changed transcripts, and load their text"),
-        ("check", run_check, "compare every transcript with its copy"),
-    ):
-        add(name, run, about).add_argument(
-            "--source", type=folder, default=SOURCE, help=f"default: {SOURCE}"
-        )
+    copier = add("harvest", run_harvest, "copy new and changed transcripts, and load their text")
+    checker = add("check", run_check, "compare every transcript with its copy")
     finder = add("search", run_search, "find sessions by the words in them")
     finder.add_argument("words", nargs="+", help="any of these; rarer words count for more")
     writer = add(
@@ -230,6 +232,13 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         default=next(iter(claude.PRICES)),
         help="default: %(default)s",
     )
+    for command in (copier, checker, writer):
+        command.add_argument(
+            "--source",
+            type=folder,
+            default=SOURCE,
+            help=f"where the transcripts are; default: {SOURCE}",
+        )
     for command in (finder, writer):
         command.add_argument("--project", default="", help="part of the project folder's path")
         command.add_argument(

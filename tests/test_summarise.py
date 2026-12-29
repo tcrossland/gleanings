@@ -1,8 +1,10 @@
 """Summaries, with a stand-in for the claude command. Nothing here uses the network."""
 
+import fcntl
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import unittest
@@ -102,6 +104,7 @@ class SummariseTest(Sandbox):
         self.assertEqual(run["arguments"][run["arguments"].index("--tools") + 1], "")
 
     def test_summary_is_shown_stored_and_searchable(self) -> None:
+        os.umask(0o022)  # as harvest has already changed it in this process
         out = self.summarise(OWN, "--yes")
         self.assertIn("Goal: Count walruses", out)
         self.assertIn("Left undone: none", out)
@@ -193,12 +196,21 @@ class SummariseTest(Sandbox):
     def test_damaged_summary_is_reported_and_can_be_made_again(self) -> None:
         self.summarise(OWN, "--yes")
         (path,) = self.archive.rglob("*.summary.json")
-        for damage in ("{", "[]", '{"goal": "g"}'):
+        whole = json.loads(path.read_text())
+        wrong = [whole | {name: None} for name in whole] + [
+            whole | {"created": 5},
+            whole | {"model": []},
+            whole | {"goal": "\ud800"},
+            whole | {"decisions": "abc"},
+            whole | {"undone": [1]},
+        ]
+        for damage in ("{", "[]", '{"goal": "g"}', *map(json.dumps, wrong)):
             path.write_text(damage)
             with self.subTest(damage):
                 code, _, err = self.run_command("harvest")
                 self.assertEqual(code, 1)
                 self.assertIn("summary not loaded", err)
+        self.assertIn("summary not loaded", self.run_command("summarise", OWN)[2])
         self.summarise(OWN, "--yes")
         self.assertEqual(self.rows("SELECT count(*) FROM summaries"), [(1,)])
         self.harvest()
@@ -210,6 +222,76 @@ class SummariseTest(Sandbox):
         before = snapshot(self.source)
         self.assertEqual(self.run_command("summarise", OWN, "--yes")[0], 1)
         self.assertEqual(snapshot(self.source), before)
+        self.assertEqual(self.runs(), [])
+
+    def test_folder_that_cannot_be_written_costs_nothing(self) -> None:
+        folder = self.copy().parent
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertEqual(self.run_command("summarise", OWN, "--yes")[0], 1)
+        self.assertEqual(self.runs(), [])
+
+    def test_archive_among_the_transcripts_is_refused(self) -> None:
+        self.archive.rename(self.source / "inside")
+        self.archive.symlink_to(self.source / "inside")
+        before = snapshot(self.source)
+        with self.assertRaises(SystemExit):
+            self.run_command("summarise", OWN, "--yes")
+        self.assertEqual(snapshot(self.source), before)
+        self.assertEqual(self.runs(), [])
+
+    def test_transcripts_may_have_gone(self) -> None:
+        shutil.rmtree(self.source)
+        self.assertIn("1 summarised", self.summarise(OWN, "--yes"))
+
+    def test_broken_text_in_an_answer_is_replaced(self) -> None:
+        self.replies(walrus=reply(answer(goal="half \ud800")))
+        self.assertIn("Goal: half ?", self.summarise(OWN, "--yes"))
+        self.harvest()
+
+    def test_the_latest_of_two_summaries_is_used(self) -> None:
+        self.summarise(OWN, "--yes")
+        (path,) = self.archive.rglob("*.summary.json")
+        older = json.loads(path.read_text()) | {"created": "2020-01-01T00:00:00Z", "goal": "Old"}
+        for project in ("-a", "-z"):  # before and after the other, in the order they are found
+            (self.archive / project).mkdir()
+            (self.archive / project / path.name).write_text(json.dumps(older))
+        self.harvest()
+        ((text,),) = self.rows("SELECT text FROM summaries")
+        self.assertIn("Count walruses", text)
+
+    def test_conversation_is_in_the_order_it_happened(self) -> None:
+        self.transcript(record("user", "zz", "walrus two"), record("user", "y", "walrus one"))
+        self.harvest()
+        self.summarise(OWN, "--yes")
+        text = self.runs()[0]["text"]
+        self.assertLess(text.index("walrus one"), text.index("walrus two"))
+
+    def test_session_with_nothing_said_is_not_sent(self) -> None:
+        name = f"-other-project/{OTHER}.jsonl"
+        self.transcript(record("user", "o", "added", sessionId=OTHER, isMeta=True), name=name)
+        self.harvest()
+        self.assertIn("1 with nothing to summarise", self.summarise(OTHER, "--yes"))
+        self.assertEqual(self.runs(), [])
+
+    def test_summary_is_kept_while_a_harvest_is_running(self) -> None:
+        with (self.home / ".lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            code, _, err = self.run_command("summarise", OWN, "--yes")
+        self.assertEqual(code, 0)
+        self.assertIn("the next one will load the summaries", err)
+        self.assertEqual(self.rows("SELECT count(*) FROM summaries"), [(0,)])
+        self.harvest()
+        self.assertEqual(self.rows("SELECT count(*) FROM summaries"), [(1,)])
+
+    def test_no_answer_in_time_has_an_unknown_cost(self) -> None:
+        slow = f"#!{sys.executable}\nimport time\ntime.sleep(60)\n"
+        (self.tools / "claude").write_text(slow)
+        with mock.patch.object(claude, "TIMEOUT", 0.2):
+            code, _, err = self.run_command("summarise", OWN, "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("no answer after", err)
+        self.assertIn("not counting 1 session(s) whose cost isn't known", err)
 
     def test_control_characters_are_not_printed(self) -> None:
         self.replies(walrus=reply(answer(goal="red \x1b[31m")))

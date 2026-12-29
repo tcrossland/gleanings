@@ -41,7 +41,7 @@ ANSWER = 1_500  # tokens received, thinking included
 class Reply(NamedTuple):
     answer: str | None
     problem: str  # why there is no answer
-    cost: float  # as claude reports it, and not always nothing when there is no answer
+    cost: float | None  # as claude reports it, or None if text was sent and it didn't say
 
 
 def estimate(model: str, characters: int) -> float:
@@ -68,13 +68,14 @@ def understand(output: str, errors: str) -> Reply:
     """What claude's output says."""
     try:
         found = json.loads(output)
-        cost = float(found.get("total_cost_usd") or 0)
-        answer = str(found.get("result") or "")
+        cost = float(found["total_cost_usd"])
+        # Half a surrogate pair is valid JSON, but can't be stored.
+        answer = str(found.get("result") or "").encode(errors="replace").decode()
         if found.get("is_error") or not answer:
             return Reply(None, answer or "no answer", cost)
         return Reply(answer, "", cost)
-    except ValueError, TypeError, AttributeError:
-        return Reply(None, errors.strip() or "claude's output wasn't understood", 0)
+    except ValueError, TypeError, AttributeError, LookupError:
+        return Reply(None, errors.strip() or "claude's output wasn't understood", None)
 
 
 def ask(model: str, instructions: str, text: str) -> Reply:
@@ -94,7 +95,7 @@ def ask(model: str, instructions: str, text: str) -> Reply:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return Reply(None, f"no answer after {TIMEOUT} seconds", 0)
+            return Reply(None, f"no answer after {TIMEOUT} seconds", None)
         except OSError as error:
             return Reply(None, f"can't run {COMMAND}: {error.strerror}", 0)
     return understand(done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace"))

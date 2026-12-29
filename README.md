@@ -28,7 +28,8 @@ python3.15 -m gleanings check
 compares every transcript with its copy, byte by byte, and lists any that aren't safely archived. It exits with 0 only
 when there are none. A session in use is listed as "grown since harvest".
 
-`--source` and `--home` change where transcripts are read from and where the archive goes.
+`--source` and `--home` change where transcripts are read from and where the archive goes. If you use them, give the
+same ones to `check` and `summarise`, and the same `--home` to `search`.
 
 ## What is kept
 

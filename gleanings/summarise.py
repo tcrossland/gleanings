@@ -10,7 +10,15 @@ from typing import NamedTuple
 
 from gleanings import claude
 from gleanings.selection import CHOSEN, parameters
-from gleanings.summaries import Summary, conversation, fingerprint, read_all, store
+from gleanings.summaries import (
+    SUFFIX,
+    Summary,
+    conversation,
+    fingerprint,
+    place,
+    read_all,
+    store,
+)
 
 WORKERS = 4  # requests at a time
 
@@ -86,13 +94,14 @@ class Plan(NamedTuple):
     current: tuple[tuple[Session, Summary], ...]  # with the summary that each already has
     empty: int  # sessions where nothing was said
     unknown: tuple[str, ...]  # ids that no session chosen has
+    unread: tuple[str, ...]  # a line for each needed only because its summary can't be read
 
 
 class Result(NamedTuple):
     session: Session
     summary: Summary | None
     problem: str
-    cost: float
+    cost: float | None  # None if it isn't known
 
 
 def plan(
@@ -107,7 +116,7 @@ def plan(
     The files say which have a summary, not the database. A run that was cut off leaves files that
     it didn't load, and those summaries have been paid for.
     """
-    found, _ = read_all(archive)
+    found, problems = read_all(archive)
     summaries = {one.session: one for one in found}
     needed, current, empty, seen = [], [], 0, set()
     for id_, folder, day, title in database.execute(
@@ -124,7 +133,9 @@ def plan(
         else:
             needed.append(session)
     unknown = tuple(id_ for id_ in ids if id_ not in seen)
-    return Plan(tuple(needed), tuple(current), empty, unknown)
+    names = [f"/{session.id}{SUFFIX}: " for session in needed]
+    unread = tuple(line for line in problems if any(name in line for name in names))
+    return Plan(tuple(needed), tuple(current), empty, unknown, unread)
 
 
 def estimate(model: str, sessions: Sequence[Session]) -> float:
@@ -164,13 +175,17 @@ def accept(session: Session, model: str, answer: str) -> Summary:
 
 def summarise(session: Session, archive: Path, model: str) -> Result:
     """Ask for a summary, and store it if it is whole."""
+    try:  # before anything is sent, as that costs money
+        path = place(archive, session.project, session.id)
+    except OSError as error:
+        return Result(session, None, str(error), 0)
     text = f"<transcript>\n{session.text}\n</transcript>\n\nSummarise the transcript above."
     reply = claude.ask(model, INSTRUCTIONS, text)
     if reply.answer is None:
         return Result(session, None, reply.problem, reply.cost)
     try:
         summary = accept(session, model, reply.answer)
-        store(archive, session.project, summary)
+        store(path, summary)
     except (OSError, ValueError) as error:
         return Result(session, None, str(error), reply.cost)
     return Result(session, summary, "", reply.cost)

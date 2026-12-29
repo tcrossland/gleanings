@@ -56,12 +56,19 @@ def as_text(summary: Summary) -> str:
     )
 
 
-def store(archive: Path, project: str, summary: Summary) -> None:
-    """Write a summary beside its session's copy, in place of any older one."""
-    path = archive / project / f"{summary.session}{SUFFIX}"
-    if path.parent.resolve() != archive / project:
-        raise OSError("its folder in the archive is reached through a symlink")
-    path.parent.mkdir(parents=True, exist_ok=True)
+def place(archive: Path, project: str, session: str) -> Path:
+    """The file for a session's summary, beside its copy. Raises OSError if it can't go there."""
+    folder = archive / project
+    if folder.resolve() != folder:
+        raise OSError("its folder isn't inside the archive, or is reached through a symlink")
+    folder.mkdir(parents=True, exist_ok=True)
+    if not os.access(folder, os.R_OK | os.W_OK | os.X_OK):
+        raise OSError("its folder in the archive can't be read and written")
+    return folder / f"{session}{SUFFIX}"
+
+
+def store(path: Path, summary: Summary) -> None:
+    """Write a summary, in place of any older one."""
     temporary = path.with_name(f".{path.name}.tmp")
     try:
         with temporary.open("w", encoding="utf-8") as file:
@@ -73,13 +80,26 @@ def store(archive: Path, project: str, summary: Summary) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def text(value: object) -> str:
+    """A text that the database can hold. Raises TypeError or ValueError if it isn't one."""
+    if not isinstance(value, str):
+        raise TypeError("part of it isn't text")
+    value.encode()  # raises a ValueError if it isn't valid Unicode
+    return value
+
+
 def read(path: Path) -> Summary:
     """The summary in a file. Raises OSError, or ValueError if it isn't one."""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
-        lists = {name: tuple(map(str, found[name])) for name in ("decisions", "undone")}
-        return Summary(**found | lists)
-    except (KeyError, TypeError) as error:
+        lists = {name: found.pop(name) for name in ("decisions", "undone")}
+        if not all(isinstance(items, list) for items in lists.values()):
+            raise TypeError("a list is missing")
+        return Summary(
+            **{name: text(value) for name, value in found.items()},
+            **{name: tuple(map(text, items)) for name, items in lists.items()},
+        )
+    except (AttributeError, KeyError, TypeError) as error:
         raise ValueError(f"not a summary: {error}") from error
 
 

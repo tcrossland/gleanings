@@ -76,7 +76,7 @@ class Sandbox(unittest.TestCase):
     def run_command(self, command: str, *others: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         folders = ["--home", str(self.home)]
-        if command in ("harvest", "check"):
+        if command in ("harvest", "check", "summarise"):
             folders += ["--source", str(self.source)]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = main([command, *folders, *others])
