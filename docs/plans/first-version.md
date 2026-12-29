@@ -274,7 +274,7 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   under 0.05 seconds. A rebuild of 3,075 real transcripts lost nothing and described every session as before. Nine of
   the ten questions pass, and 94% of the titles. The tests noticed all 16 behaviours removed one at a time.
 - 2026-12-29, Stage 2 — of 568 links from a session to an ancestor's ancestor, 58 aren't in its own `derived-from`
-  record. The sessions that share records all list each other directly.
+  record. None of those share records: in both groups of three sessions that do, the later forks list all before them.
 - 2026-12-29, Stage 2 — checks run on d47130a: `python3.15 -m unittest`, 71 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
