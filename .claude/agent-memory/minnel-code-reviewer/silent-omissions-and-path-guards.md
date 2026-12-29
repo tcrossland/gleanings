@@ -33,6 +33,11 @@ applies before citing it. All three were fixed in b65f347, and reverting each fi
   of 2026-12-29, f5d3a92..27451eb). What was left, and fixed after that run: `listing.totals` with only
   strays said "0 summaries. Every matching session has one.", and `list` didn't mention a damaged file
   whose session isn't in the database. After a new count is added to a total, try it with every other count at zero.
+- **Printed commands.** In the `show` review (2026-12-29, ec37bff..e23fcc4) `describe_session` passed the
+  command to resume through `visible`, after quoting, so a folder with a no-break space in its name came
+  out as another folder. It also went to the directory a session was last in, which is often below the
+  project's folder. Run printed commands on made-up folders with odd names, and with `cwd` in a subfolder.
+- **`is_file` again.** On the same date `showing.resume` said that an unreadable transcript "has gone".
 
 **Why:** the user will let transcripts expire on the strength of `check`, so a silent omission or a
 wrong replacement is permanent loss.

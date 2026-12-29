@@ -1,3 +1,3 @@
-- [Silent omissions and path guards](silent-omissions-and-path-guards.md) — swallowed errors, text path guards, live-file proofs, stale README advice
+- [Silent omissions and path guards](silent-omissions-and-path-guards.md) — swallowed errors, text path guards, live-file proofs, stale README advice, printed commands
 - [Database loading and masking](database-loading-and-masking.md) — wrong-typed fields, grown vs rebuilt rows, masking tails and hangs, untested branches
 - [Summarise: files and spending](summarise-files-and-spending.md) — bad summary files stop harvest, missing guard, unreported cost, lost answers, advice that undoes itself
