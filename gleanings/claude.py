@@ -7,7 +7,8 @@ import json
 import os
 import subprocess
 import tempfile
-from typing import NamedTuple
+from collections.abc import Mapping
+from typing import Any, NamedTuple
 
 COMMAND = "claude"
 TIMEOUT = 900  # seconds
@@ -64,17 +65,25 @@ def command(model: str, instructions: str) -> list[str]:
     ]
 
 
+def cost_in(found: Mapping[str, Any]) -> float | None:
+    """The cost that claude reports, or None if it gives none. An answer is worth having anyway."""
+    try:
+        return float(found["total_cost_usd"])
+    except LookupError, TypeError, ValueError:
+        return None
+
+
 def understand(output: str, errors: str) -> Reply:
     """What claude's output says."""
     try:
         found = json.loads(output)
-        cost = float(found["total_cost_usd"])
         # Half a surrogate pair is valid JSON, but can't be stored.
         answer = str(found.get("result") or "").encode(errors="replace").decode()
+        cost = cost_in(found)
         if found.get("is_error") or not answer:
             return Reply(None, answer or "no answer", cost)
         return Reply(answer, "", cost)
-    except ValueError, TypeError, AttributeError, LookupError:
+    except ValueError, AttributeError:
         return Reply(None, errors.strip() or "claude's output wasn't understood", None)
 
 

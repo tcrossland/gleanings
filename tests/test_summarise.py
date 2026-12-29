@@ -284,6 +284,22 @@ class SummariseTest(Sandbox):
         self.harvest()
         self.assertEqual(self.rows("SELECT count(*) FROM summaries"), [(1,)])
 
+    def test_answer_without_a_cost_is_kept(self) -> None:
+        whole = json.loads(reply(answer()))
+        for without in (whole | {"total_cost_usd": None}, {"result": whole["result"]}):
+            with self.subTest(without):
+                self.replies(walrus=json.dumps(without))
+                code, out, err = self.run_command("summarise", OWN, "--yes")
+                self.assertEqual(code, 0)
+                self.assertIn("1 summarised", out)
+                self.assertIn("not counting 1 session(s) whose cost isn't known", err)
+                (path,) = self.archive.rglob("*.summary.json")
+                path.unlink()
+
+    def test_error_without_a_cost_is_shown(self) -> None:
+        self.replies(walrus=json.dumps({"is_error": True, "result": "Not logged in"}))
+        self.assertIn("Not logged in", self.run_command("summarise", OWN, "--yes")[2])
+
     def test_no_answer_in_time_has_an_unknown_cost(self) -> None:
         slow = f"#!{sys.executable}\nimport time\ntime.sleep(60)\n"
         (self.tools / "claude").write_text(slow)
