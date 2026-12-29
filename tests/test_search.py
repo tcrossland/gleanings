@@ -66,6 +66,39 @@ class SearchTest(Sandbox):
                 self.assertEqual(self.found(word), [OWN])
         self.assertIn("Which octopuses?", self.run_command("search", "octopus")[1])
 
+    def test_forms_of_other_words_in_s_match_both_ways(self) -> None:
+        families = (
+            ("alias", "aliases", "aliased", "aliasing"),
+            ("bias", "biases", "biased"),
+            ("focus", "focuses", "focused", "focusing"),
+            ("iris", "irises"),
+            ("canvas", "canvases"),
+            ("atlas", "atlases"),
+        )
+        added = {
+            form: self.add(number, f"about {form}")
+            for number, form in enumerate(form for family in families for form in family)
+        }
+        self.harvest()
+        for family in families:
+            for form in family:
+                with self.subTest(form):
+                    self.assertEqual(set(self.found(form)), {added[one] for one in family})
+
+    def test_lens_finds_lenses_but_lenses_does_not_find_len(self) -> None:
+        lenses, length = self.add(0, "two lenses"), self.add(1, "len")
+        self.harvest()
+        self.assertEqual(set(self.found("lens")), {lenses, length})
+        self.assertEqual(self.found("lenses"), [lenses])
+
+    def test_words_that_only_look_like_such_forms_are_left_alone(self) -> None:
+        for number, word in enumerate(("CA", "clo", "ba", "relea", "u")):
+            self.add(number, word)
+        self.harvest()
+        for word in ("cases", "closed", "based", "releases", "using"):
+            with self.subTest(word):
+                self.assertEqual(self.found(word), [])
+
     def add(self, number: int, text: str) -> str:
         """Add a session with one prompt, and return its id."""
         session = f"44444444-4444-4444-4444-{number:012}"

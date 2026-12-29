@@ -15,9 +15,6 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Next
 
-### 0.1.0
-- [ ] Find the other word forms that search still misses: `alias` doesn't find `aliases`, nor `lens` `lenses`, and `focused` doesn't find `focus`, though `focus` finds `focused`. The cause is the one already dealt with for plurals of words in "us", in `other_form` in `gleanings/search.py`. Going from plural to singular needs care: cutting "es" from `cases` would look for `ca` — fix — value: M, effort: L — why now: it misses matches without saying so
-
 ### 0.2.0
 - [ ] The same dates everywhere: `--until` for `search` and `summarise`, and forms such as `--since 7d` — feat — value: M, effort: L — why now: only `list` has `--until`
 - [ ] Highlight headings and matched words in a terminal, and print plain text when piped or when `NO_COLOR` is set — feat — value: M, effort: L — why now: long results are hard to scan, and so is a long session in `show`

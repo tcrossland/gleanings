@@ -14,6 +14,13 @@ from gleanings.selection import CHOSEN, parameters
 PAGE = 10  # sessions
 EXTRACT = 32  # words, or thereabouts
 
+# Words that end in one "s", and their longer forms. The index cuts "alias" to "alia", but "aliases"
+# and "aliased" to "alias". Other endings are listed by word, because a rule for them would take
+# "cases" for a form of "cas", and "closed" for one of "clos". "lenses" isn't taken for a form of
+# "lens", which the index cuts to "len", as passages about Python's len would crowd out the rest.
+SINGULAR = re.compile(r"(\w+us|\w*ias|iris|canvas|atlas)(es)?|lens", re.IGNORECASE)
+VERB = re.compile(r"(\w*focus|\w*ias|canvas)(?:ed|ing)", re.IGNORECASE)
+
 # Each session is ranked by its one best passage. On a real archive this found the right session
 # more often than adding up several passages, or scoring a session's text as a whole.
 #
@@ -72,14 +79,15 @@ def as_query(words: Sequence[str]) -> str:
 
 
 def other_form(word: str) -> str:
-    """The plural of a word in -us, or the singular of one in -uses, or "" for any other word.
+    """The plural of a word such as "status", or that word for one of its longer forms, or "" for any
+    other word.
 
-    The index cuts "status" to "statu" but "statuses" to "status", so neither finds the other.
+    The index treats all the longer forms as one word, so finding one of them finds the rest.
     """
-    found = re.fullmatch(r"(\w+us)(es)?", word, re.IGNORECASE)
-    if not found:
-        return ""
-    return found[1] if found[2] else f"{word}es"
+    if found := SINGULAR.fullmatch(word):
+        return found[1] if found[2] else f"{word}es"
+    found = VERB.fullmatch(word)
+    return found[1] if found else ""
 
 
 def rarity(passages: int, matching: int) -> float:

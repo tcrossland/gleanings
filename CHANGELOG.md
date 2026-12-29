@@ -10,7 +10,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `harvest` copies Claude Code transcripts into a compressed archive, and `check` compares every copy with its original.
 - `harvest` loads prompts, replies and commands into a SQLite database, `gleanings.db`, with credentials masked.
 - `search` finds sessions by the words in them, with `--project` and `--since`.
-- `search status` also finds `statuses`, and the same goes for other words ending in "us".
+- `search status` also finds `statuses`, and `search focused` finds `focus`. The same goes for a few more such words.
 - `summarise` has a Claude model summarise sessions. It shows the estimated cost, and sends nothing without `--yes`.
 - `summarise --again` replaces the summaries of the sessions given, with another model if you choose one.
 - `summarise` lists sessions over 500,000 characters, and what Claude Sonnet 5.6 would cost for them.
