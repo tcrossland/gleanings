@@ -130,6 +130,12 @@ Sonnet's first.
   checked against the session before the key was opened.
 - 2026-12-29 — Stage 2: the scoring instructions didn't say whether a step that Claude raised, but the user never asked
   for, is open. Before the key was opened, it was ruled open for every summary.
+- 2026-12-29 — checks on 83ca7f6: `python3.15 -m unittest` ran 124 tests, OK; `uvx ruff@0.17.8 check .` and
+  `uvx ruff@0.17.8 format --check .` found nothing.
+- 2026-12-29 — review: light, b20d5b1..83ca7f6, 26 s, 35,244 tokens, 1 Warning, 2 Suggestions
+  - Warning · README.md · the cost ratio for 610 sessions read as the trial's own result
+  - Suggestion · docs/plans/archive/compare-models.md · the answer about deleting the trial homes wasn't recorded
+  - Suggestion · docs/plans/archive/compare-models.md · the check results weren't recorded before the review
 
 ## Decisions
 
@@ -140,5 +146,7 @@ Sonnet's first.
   have been settled before the key was opened — because neither of those faults would seriously mislead a reader, and the
   user put a Haiku summary first for both sessions over 100,000 tokens. Against it: all of Haiku's clear faults are in
   the three longest sessions, and Sonnet had none.
+- 2026-12-29 — delete the trial homes and the copies of the sessions made for the readers — because they held private text
+  and the results are recorded here. The user agreed, and they were deleted the same day.
 
 ## Corrections
