@@ -113,7 +113,7 @@ def report(outcome: Outcome) -> int:
 def describe(result: Result) -> str:
     name, *below = names(result.title, result.headline)
     stale = "Headline out of date: the session has gone on since." if result.out_of_date else ""
-    lines = (*below, stale, shorten(result.directory), result.extract, result.session)
+    lines = (*below, stale, shorten(result.directory), result.extract, visible(result.session))
     return "\n    ".join((f"{result.day}  {name}", *filter(None, lines)))
 
 
@@ -141,7 +141,7 @@ def show_summary(session: Session, summary: Summary) -> None:
     lines = [visible(line) for line in as_text(summary).splitlines()]
     name, *below = names(session.title, summary.headline)
     print(
-        "\n    ".join((f"{session.day}  {name}", *below, session.id, *lines)),
+        "\n    ".join((f"{session.day}  {name}", *below, visible(session.id), *lines)),
         end="\n\n",
         flush=True,
     )
@@ -180,7 +180,7 @@ def proposal(
             sent,
             *([replacing] if replaced else []),
             cost,
-            *([better, *(f"    {one.id}" for one in apart)] if apart else []),
+            *([better, *(f"    {visible(one.id)}" for one in apart)] if apart else []),
             "Nothing has been sent. Add --yes to go ahead.",
         )
     )
@@ -194,9 +194,7 @@ def whole_id(opened: sqlite3.Connection, given: str) -> str:
     if len(found) > 1:
         more = f" and {len(found) - NAMED} more" if len(found) > NAMED else ""
         fitting = f"{', '.join(found[:NAMED])}{more}"
-        raise Refused(
-            visible(f"{given} fits {len(found)} sessions, so give more of the id: {fitting}")
-        )
+        raise Refused(f"{given} fits {len(found)} sessions, so give more of the id: {fitting}")
     return found[0] if found else given
 
 
@@ -402,4 +400,4 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         return options.run(options)
     except Refused as error:
-        parser.error(str(error))
+        parser.error(visible(str(error)))

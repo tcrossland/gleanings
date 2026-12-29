@@ -216,8 +216,16 @@ def label(project: str) -> str:
 
 
 def columns(text: str) -> int:
-    """How many columns some text takes up, as characters such as Japanese ones take two."""
-    return sum(2 if unicodedata.east_asian_width(char) in ("W", "F") else 1 for char in text)
+    """How many columns some text takes up. Characters such as Japanese ones take two, and an accent
+    that is added to the character before it takes none."""
+    return sum(
+        0
+        if unicodedata.combining(char)
+        else 2
+        if unicodedata.east_asian_width(char) in ("W", "F")
+        else 1
+        for char in text
+    )
 
 
 def cut(line: str, width: int) -> str:

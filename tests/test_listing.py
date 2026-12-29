@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from gleanings.listing import home_project
+from gleanings.listing import columns, home_project
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import SESSION, Sandbox, record, snapshot
 
@@ -233,6 +233,9 @@ class ListingTest(Sandbox):
         # 30 columns before the name, 9 characters of two columns each, and one for the "…"
         self.assertEqual(wide, f"2026-01-01  30000000  zoo     {'海' * 9}…")
         self.assertEqual(other, "2026-01-02  20000000  動物園  Count")
+
+    def test_accents_added_to_a_character_take_no_columns(self) -> None:
+        self.assertEqual([columns(text) for text in ("e\u0301", "é", "海", "")], [1, 1, 2, 0])
 
     def test_short_prints_no_control_characters(self) -> None:
         self.session("\x1b[31m-made-up", "2026-01-01")

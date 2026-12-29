@@ -2,8 +2,11 @@
 
 import contextlib
 import io
+from unittest import mock
 
-from gleanings.cli import main
+from gleanings.cli import main, show_summary
+from gleanings.summaries import Summary
+from gleanings.summarise import Session
 from tests.support import Sandbox, record
 
 FIRST, SECOND = (f"{n}-0000-0000-0000-000000000000" for n in ("abcde100", "abcde200"))
@@ -45,6 +48,28 @@ class IdsTest(Sandbox):
                 self.assertIn(
                     f"abcd fits 2 sessions, so give more of the id: {FIRST}, {SECOND}\n", error
                 )
+
+    def test_control_characters_in_ids_are_not_printed(self) -> None:
+        ids = [f"zzzz\x1b[31m{n}" for n in range(2)]
+        for id_ in ids:
+            self.add(id_)
+        self.harvest()
+        texts = [
+            self.refused("show", "zzzz"),
+            self.refused("summarise", ids[0], "--project", "nowhere"),
+            self.run_command("search", "about")[1],
+            self.run_command("show", ids[0])[1],
+        ]
+        with mock.patch("gleanings.summarise.VERY_LONG", 1):
+            texts.append(self.run_command("summarise", ids[0])[1])
+        session = Session(ids[0], "", "2026-01-01", "", "")
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            show_summary(session, Summary(ids[0], "", "made-up", "", "Goal.", "Outcome.", (), ()))
+        for text in (*texts, shown.getvalue()):
+            with self.subTest(text):
+                self.assertIn("zzzz [31m", text)
+                self.assertNotIn("\x1b", text)
 
     def test_only_some_are_named_when_many_fit(self) -> None:
         self.assertIn(
