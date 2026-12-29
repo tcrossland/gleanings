@@ -16,6 +16,9 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 ## Next
 
 ### 0.2.0
+Goal: command-line usability. The everyday commands are short to type, their default output can be scanned, and the
+same options work the same way in each.
+
 - [ ] `ls` as another name for `list`, with the short format as the default: `ls` prints one line for each session, `ls -l` (`--long`) what `list` prints now, and `ls -ll` what `--full` does. `ls` and `list` stay identical, and `--short` and `--full` are removed, which goes under Changed in the changelog. The longer formats still group by project and only count the sessions without a summary, while the short one lists every session by date, so the README has to say that `-l` does more than add detail — feat — value: H, effort: L — why now: the default is seldom the one wanted, as on 2026-12-29 it printed 13 times as many lines as the short format, and 0.1.0 has only just come out, so few people would notice the change. It comes before highlighting, which works on the same output
 - [ ] The same dates everywhere: `--until` for `search` and `summarise`, and forms such as `--since 7d` — feat — value: M, effort: L — why now: only `list` has `--until`
 - [ ] Highlight headings and matched words in a terminal, and print plain text when piped or when `NO_COLOR` is set — feat — value: M, effort: L — why now: long results are hard to scan, and so is a long session in `show`
