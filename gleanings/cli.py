@@ -39,6 +39,7 @@ from gleanings.status import (
     describe_harvest,
     describe_status,
     describe_summaries,
+    describe_waiting,
     last_harvest,
     record_harvest,
 )
@@ -263,14 +264,17 @@ def run_digest(options: argparse.Namespace) -> int:
     filters, model = chosen(options), options.model or digest.WRITER
     if filters == ("", date.min, date.max):
         raise Refused("say which sessions: give --project, --since or --until")
-    listing = read_listing(options.home, filters)
+    found = read_listing(options.home, filters)
+    # They hold trials more than work. Someone who names a project gets it, wherever it is.
+    listing, temporary = (found, 0) if options.project else digest.without_temporary(found)
     for line in listing.unread:
         print(visible(line), file=sys.stderr)
+    covers = f"{digest.gaps(listing, temporary)}\n{harvested(options)}"
     if not listing.projects:
-        print(digest.gaps(listing))
+        print(covers)
         return 1
     if not options.yes:
-        print(digest_proposal(listing, model))
+        print(digest_proposal(listing, model, covers))
         return 1 if listing.unread else 0
     need_claude()
     reply = claude.ask(model, digest.INSTRUCTIONS, digest.describe_sources(listing))
@@ -280,7 +284,7 @@ def run_digest(options: argparse.Namespace) -> int:
         print(f"no digest: {one_line(reply.problem)}", file=sys.stderr)
         return 1
     try:
-        parts = digest.accept(reply.answer, listing)
+        written = digest.accept(reply.answer, listing)
     except ValueError as error:  # it has been paid for, and can still be read
         print(
             f"the digest came back in the wrong form, so here it is as it came: {error}",
@@ -288,11 +292,26 @@ def run_digest(options: argparse.Namespace) -> int:
         )
         print_long("\n".join(visible(line) for line in reply.answer.splitlines()))
         return 1
-    print_long(digest.describe_digest(parts, listing, width(), own_style()))
+    text = digest.describe_digest(written, listing, width(), own_style())
+    print_long(f"{text}\n\n{covers}")
     return 1 if listing.unread else 0
 
 
-def digest_proposal(listing: Listing, model: str) -> str:
+def harvested(options: argparse.Namespace) -> str:
+    """How far the archive goes: what has been finished since then can still look open."""
+    last, problems = read_last_harvest(options.home)
+    if not options.source.exists():
+        lines = [f"Last harvest: {last}"]
+    else:
+        waiting = archive.find_waiting(options.source, (options.home / "archive").resolve())
+        problems += waiting.problems
+        lines = [f"Last harvest: {last}", f"Not archived: {describe_waiting(waiting)}"]
+    for line in problems:
+        print(visible(line), file=sys.stderr)
+    return "\n".join(lines)
+
+
+def digest_proposal(listing: Listing, model: str, covers: str) -> str:
     """What going ahead with a digest would send and cost."""
     number = counted(sum(len(one.entries) for one in listing.projects), "summary", "summaries")
     sent = (
@@ -303,9 +322,7 @@ def digest_proposal(listing: Listing, model: str) -> str:
         f"Estimated cost: {dollars(digest.estimate(model, listing))}, at list prices read on "
         f"{claude.PRICES_READ}. A request that is refused or fails may still be charged."
     )
-    return "\n".join(
-        (sent, digest.gaps(listing), cost, "Nothing has been sent. Add --yes to go ahead.")
-    )
+    return f"{sent}\n{covers}\n{cost}\nNothing has been sent. Add --yes to go ahead."
 
 
 def need_claude() -> None:

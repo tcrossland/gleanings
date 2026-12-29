@@ -31,11 +31,12 @@ class Price(NamedTuple):
 
 
 LONG = 100_000
-PRICES_READ = "2026-12-29"  # from https://platform.claude.com/docs/en/about-claude/pricing
+PRICES_READ = "2026-12-30"  # from https://platform.claude.com/docs/en/about-claude/pricing
 PRICES = {
     "claude-haiku-5-5": Price(Rates(0.10, 0.50), Rates(0.50, 2.50)),
     "claude-sonnet-5-6": Price(Rates(2, 10), Rates(2, 10)),
     "claude-opus-5-6": Price(Rates(4, 20), Rates(4, 20)),
+    "claude-opus-4-8": Price(Rates(5, 25), Rates(5, 25)),
 }
 
 CHARACTERS = 2.7  # in a token, measured on prose with some code
@@ -49,9 +50,11 @@ class Reply(NamedTuple):
     cost: float | None  # as claude reports it, or None if text was sent and it didn't say
 
 
-def estimate(model: str, characters: int, received: int = ANSWER) -> float:
+def estimate(
+    model: str, characters: int, received: int = ANSWER, in_a_token: float = CHARACTERS
+) -> float:
     """Roughly what it costs to ask about a text, in US dollars at list prices."""
-    sent = OVERHEAD + characters / CHARACTERS
+    sent = OVERHEAD + characters / in_a_token
     rates = PRICES[model].long if sent > LONG else PRICES[model].usual
     return (sent * rates.sent + received * rates.received) / 1_000_000
 

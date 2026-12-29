@@ -141,19 +141,24 @@ Nothing is tried a second time unless you run the command again.
 gleanings summarise --digest --since 7d
 ```
 
-gives the cost of one account of all the week's sessions. With `--yes` it writes and prints it: first what may still be
-open in each project, then what was done there, in a line or two. It takes `--project`, `--since` and `--until`, and
-saves nothing, so send the output to a file if you want to keep it.
+gives the cost of one account of all the week's sessions. With `--yes` it writes and prints it: first a list of up to 25
+things that may still be open, in any project, and then what was done in each project, in a line or two. What could be
+lost or exposed comes first in the list. It takes `--project`, `--since` and `--until`, and saves nothing, so send the
+output to a file if you want to keep it.
 
 It is written from the summaries that the sessions already have. What it sends to Anthropic is those, with the
-sessions' names, dates and project folders, and no transcript. One request covers them all. Claude Opus 5.6 writes it
-unless you choose another `--model`.
+sessions' names, dates and project folders, and no transcript. Sessions that ran in a temporary folder, such as `/tmp`,
+are left out unless you name one with `--project`.
 
-It can only be as good as the summaries. Something finished after the last session's summary was written, or outside
-Claude Code, still looks open. So does something finished in a session that the options leave out. Each item gives the
-ids of the sessions it came from, to look up with `show`, and says if a summary is out of date. The end of the digest
-counts the sessions without a summary, which it doesn't cover. To fill the gaps first, run `harvest`, then `summarise`
-with the same options.
+It can only be as good as the summaries, so check anything that matters. Something finished after the last session's
+summary was written, or outside Claude Code, still looks open. So does something finished in a session that the options
+leave out. Each item gives the ids of the sessions it came from, to look up with `show`, and says if a summary is out of
+date. The end says how many sessions have no summary, when the last harvest was, and what it hasn't copied. To fill the
+gaps first, run `harvest`, then `summarise` with the same options.
+
+One request covers everything, so if the model refuses, there is no digest, and the request may still be charged. Claude
+Opus 4.8 writes it unless you choose another `--model`. In a trial on 2026-12-30, Claude Opus 5.6 refused a week of
+summaries, some of them about security research, and Opus 4.8 didn't.
 
 ## List sessions
 

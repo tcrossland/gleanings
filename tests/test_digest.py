@@ -1,11 +1,13 @@
 """The digest, with a stand-in for the claude command. Nothing here uses the network."""
 
 import json
+import shutil
 import unittest
+from pathlib import Path
 
 from gleanings import claude, digest
-from gleanings.digest import Item, accept, describe_digest
-from gleanings.listing import Entry, Listing, Project
+from gleanings.digest import Digest, Item, accept, describe_digest, gaps, without_temporary
+from gleanings.listing import Bare, Entry, Listing, Project
 from gleanings.outcome import PLAIN
 from gleanings.summaries import Summary, fingerprint
 from tests.support import OWN, WithClaude, record, reply, snapshot
@@ -44,15 +46,15 @@ LISTING = Listing(
     enough=8,
 )
 
-ANSWER = """\
+DONE = """\
 PROJECT 1
 DONE: Walruses were counted.
-OPEN:
-- The fish aren't bought. [11111111]
 PROJECT 2
 DONE: Nothing much.
-OPEN:
-- Prune the roses. [22222222, 11111111]"""
+"""
+ANSWER = f"""{DONE}OPEN:
+- Prune the roses. [22222222, 11111111]
+- The fish aren't bought. [11111111]"""
 
 
 class SourcesTest(unittest.TestCase):
@@ -81,50 +83,75 @@ class SourcesTest(unittest.TestCase):
         costs = [digest.estimate(digest.WRITER, listing) for listing in (one, LISTING)]
         self.assertLess(*costs)
 
+    def test_a_summary_has_more_tokens_than_its_length_suggests(self) -> None:
+        long = LISTING._replace(projects=(Project("/made/zoo", (entry(ZOO, "x" * 1_000_000),)),))
+        sent = 1_000_000 / digest.CHARACTERS * claude.PRICES[digest.WRITER].usual.sent / 1_000_000
+        self.assertGreater(digest.estimate(digest.WRITER, long), sent)
+
     def test_a_longer_answer_costs_more(self) -> None:
         short, long = (claude.estimate(digest.WRITER, 100, received) for received in (0, 1_000_000))
         self.assertAlmostEqual(long - short, claude.PRICES[digest.WRITER].usual.received)
+
+    def test_the_trials_would_now_be_estimated_about_right(self) -> None:
+        # What was sent then: 136,621 characters of summaries, and about 3,000 of instructions.
+        received = digest.ANSWER + digest.FOR_EACH * 90
+        sent = claude.estimate("claude-opus-4-8", 139_600, received, digest.CHARACTERS)
+        self.assertAlmostEqual(sent, 0.71, delta=0.07)
+        refused = claude.estimate("claude-opus-5-6", 139_600, 0, digest.CHARACTERS)
+        self.assertAlmostEqual(refused, 0.42, delta=0.04)
+
+    def test_the_most_items_is_in_the_instructions(self) -> None:
+        self.assertIn("at most 25 items", digest.INSTRUCTIONS)
 
     def test_the_writer_has_a_price(self) -> None:
         self.assertIn(digest.WRITER, claude.PRICES)
 
 
 class AcceptTest(unittest.TestCase):
-    def test_parts(self) -> None:
-        zoo, garden = accept(ANSWER, LISTING)
-        self.assertEqual((zoo.project, zoo.done), (0, "Walruses were counted."))
-        self.assertEqual(zoo.open, (Item("The fish aren't bought.", ("11111111",)),))
-        self.assertEqual(garden.open[0].sessions, ("22222222", "11111111"))
+    def test_parts_and_items(self) -> None:
+        found = accept(ANSWER, LISTING)
+        self.assertEqual(found.parts, ((0, "Walruses were counted."), (1, "Nothing much.")))
+        self.assertEqual(
+            found.open,
+            (
+                Item("Prune the roses.", ("22222222", "11111111")),
+                Item("The fish aren't bought.", ("11111111",)),
+            ),
+        )
 
     def test_nothing_open(self) -> None:
         for nothing in ("none", "- none", "None."):
-            (part,) = accept(f"PROJECT 2\nDONE: x\nOPEN:\n{nothing}", LISTING)
-            self.assertEqual((part.project, part.open), (1, ()))
+            found = accept(f"PROJECT 2\nDONE: x\nOPEN:\n{nothing}", LISTING)
+            self.assertEqual(found, Digest(((1, "x"),), ()))
 
     def test_labels_in_bold_or_another_case(self) -> None:
         for form in (
             "**Project 1**\n**Done:** x\n**Open:**\n",
-            "## PROJECT 1: zoo\nDone: x\nopen:\n",
+            "## PROJECT 1: zoo\nDone: x\n## open:\n",
         ):
-            (part,) = accept(f"{form}- fish [11111111]", LISTING)
-            self.assertEqual((part.done, part.open), ("x", (Item("fish", ("11111111",)),)))
+            found = accept(f"{form}- fish [11111111]", LISTING)
+            self.assertEqual(found, Digest(((0, "x"),), (Item("fish", ("11111111",)),)))
 
     def test_an_id_that_no_session_has_is_dropped(self) -> None:
-        (part,) = accept(
+        found = accept(
             "PROJECT 1\nDONE: x\nOPEN:\n- a [99999999, 11111111].\n- b [99999999]\n- c", LISTING
         )
         self.assertEqual(
-            part.open, (Item("a", ("11111111",)), Item("b [99999999]", ()), Item("c", ()))
+            found.open, (Item("a", ("11111111",)), Item("b [99999999]", ()), Item("c", ()))
         )
 
     def test_the_wrong_form(self) -> None:
         for answer in (
             "",
             "Here you are.\n" + ANSWER,
+            "OPEN:\nnone",
             "PROJECT 3\nDONE: x\nOPEN:\nnone",
             "PROJECT 0\nDONE: x\nOPEN:\nnone",
-            "PROJECT 1\nDONE: x\nOPEN:\nnone\nPROJECT 1\nDONE: x\nOPEN:\nnone",
+            "PROJECT 1\nDONE: x\nPROJECT 1\nDONE: x\nOPEN:\nnone",
+            "PROJECT 1\nDONE: x\nOPEN:\nnone\nPROJECT 2\nDONE: x\nOPEN:\nnone",
+            "PROJECT 1\nDONE: x\nOPEN:\nnone\nOPEN:\n- the fish",
             "PROJECT 1\nDONE: x",
+            "PROJECT 1\nx\nOPEN:\nnone",
             "PROJECT 1\nDONE: x\nOPEN:\nthe fish",
         ):
             with self.subTest(answer), self.assertRaises(ValueError):
@@ -132,33 +159,63 @@ class AcceptTest(unittest.TestCase):
 
 
 class DescribeTest(unittest.TestCase):
-    def printed(self, answer: str = ANSWER, listing: Listing = LISTING) -> str:
-        return describe_digest(accept(answer, listing), listing, 80, PLAIN)
+    def printed(self, answer: str = ANSWER) -> str:
+        return describe_digest(accept(answer, LISTING), LISTING, 80, PLAIN)
 
-    def test_what_may_be_open_comes_first(self) -> None:
+    def test_what_may_be_open_comes_first_in_one_list(self) -> None:
         self.assertTrue(
             self.printed().startswith(
-                "What may still be open\n\n/made/zoo\n    - The fish aren't bought. (11111111)\n\n"
-                "/made/garden\n    - Prune the roses. (22222222, out of date, 11111111)\n\n"
+                "What may still be open\n\n"
+                "- Prune the roses. (zoo: 11111111; garden: 22222222 out of date)\n"
+                "- The fish aren't bought. (zoo: 11111111)\n\n"
                 "What was done\n\n/made/zoo\n    Walruses were counted.\n\n"
             ),
             self.printed(),
         )
 
-    def test_what_it_rests_on(self) -> None:
+    def test_how_many_things_were_left_undone(self) -> None:
         out = " ".join(self.printed().split())
-        self.assertIn("The summaries list 3 things left undone, and the digest 2 things", out)
-        self.assertIn("3 summaries. Every matching session has one. 1 summary is out of date", out)
+        self.assertIn("The summaries list 3 things left undone", out)
+        self.assertIn("open still: 2 items.", out)
 
     def test_a_project_left_out_is_named(self) -> None:
-        self.assertNotIn("leaves out", self.printed())
+        self.assertNotIn("says nothing of", self.printed())
         out = self.printed("PROJECT 1\nDONE: x\nOPEN:\nnone")
-        self.assertIn("The digest leaves out: /made/garden", out)
+        self.assertIn("The digest says nothing of: /made/garden", out)
         self.assertIn("Nothing, as far as the summaries show.", out)
 
     def test_an_item_without_a_session_says_so(self) -> None:
-        out = self.printed("PROJECT 1\nDONE: x\nOPEN:\n- fish")
-        self.assertIn("- fish (no session named)", out)
+        self.assertIn("- fish (no session named)", self.printed(f"{DONE}OPEN:\n- fish"))
+
+
+class TemporaryTest(unittest.TestCase):
+    def test_folders(self) -> None:
+        for name, expected in {
+            "/tmp": True,
+            "/private/tmp/claude/trial": True,
+            "-private-tmp-claude-trial": True,
+            "/private/var/folders/ab/T/x": True,
+            "/tmpfiles/zoo": False,
+            "/made/tmp": False,
+            "-made-tmp-zoo": False,
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(digest.is_temporary(name), expected)
+
+    def test_every_session_there_is_left_out_and_counted(self) -> None:
+        trial = Project("/tmp/trial", (entry(OWN), entry(OWN)))
+        bare = [Bare(OWN, "", "", folder, None) for folder in ("/tmp/trial", "/made/zoo")]
+        listing = LISTING._replace(
+            projects=(trial, *LISTING.projects), missing=tuple(bare), empty=tuple(bare)
+        )
+        kept, left_out = without_temporary(listing)
+        self.assertEqual((kept.projects, left_out), (LISTING.projects, 4))
+        self.assertEqual((kept.missing, kept.empty), ((bare[1],), (bare[1],)))
+
+    def test_what_is_said_of_them(self) -> None:
+        self.assertNotIn("temporary", gaps(LISTING, 0))
+        self.assertIn("1 session that ran in a temporary folder is left out.", gaps(LISTING, 1))
+        self.assertIn("4 sessions that ran in temporary folders are left out.", gaps(LISTING, 4))
 
 
 class DigestTest(WithClaude):
@@ -169,7 +226,9 @@ class DigestTest(WithClaude):
         self.summarised()
         self.replies(walrus=reply("PROJECT 1\nDONE: Counted.\nOPEN:\n- Buy fish. [11111111]"))
 
-    def summarised(self, source: str = "USER: how many walruses? a secret word") -> None:
+    def summarised(
+        self, folder: Path | None = None, source: str = "USER: how many walruses? a secret word"
+    ) -> None:
         found = {
             "session": OWN,
             "created": "2026-01-01T00:00:00Z",
@@ -180,7 +239,7 @@ class DigestTest(WithClaude):
             "decisions": [],
             "undone": ["Buy fish"],
         }
-        path = self.copy().parent / f"{OWN}.summary.json"
+        path = (folder or self.copy().parent) / f"{OWN}.summary.json"
         path.write_text(json.dumps(found))
 
     def digest(self, *arguments: str) -> tuple[int, str, str]:
@@ -199,7 +258,7 @@ class DigestTest(WithClaude):
         before = snapshot(self.home)
         code, out, err = self.digest("--yes")
         self.assertEqual((code, err), (0, "cost, as claude reports it: $0.02\n"))
-        self.assertIn("- Buy fish. (11111111)", out)
+        self.assertIn("- Buy fish. (-made-up-project: 11111111)", out)
         self.assertIn("Every matching session has one.", out)
         (run,) = self.runs()
         self.assertIn("The walruses were counted", run["text"])
@@ -212,7 +271,7 @@ class DigestTest(WithClaude):
         self.assertIn("claude-haiku-5-5", self.runs()[0]["arguments"])
 
     def test_sessions_that_it_does_not_cover_are_counted(self) -> None:
-        self.summarised("something older")
+        self.summarised(source="something older")
         name = "-made-up-project/22222222-2222-2222-2222-222222222222.jsonl"
         self.transcript(record("user", "o", "a toaster", sessionId=name[17:53]), name=name)
         self.harvest()
@@ -220,6 +279,38 @@ class DigestTest(WithClaude):
             out = " ".join(self.digest(*arguments)[1].split())
             self.assertIn("1 matching session has none.", out)
             self.assertIn("1 summary is out of date", out)
+
+    def test_it_says_when_the_last_harvest_was_and_what_is_waiting(self) -> None:
+        for arguments in ((), ("--yes",)):
+            out = self.digest(*arguments)[1]
+            self.assertRegex(out, r"Last harvest: \d{4}-.*\nNot archived: nothing is new")
+        self.write("-made-up-project/33333333.jsonl", b"{}\n")
+        self.assertIn("Not archived: 1 new file,", self.digest()[1])
+        unreadable = self.write("-made-up-project/44444444.jsonl", b"{}\n")
+        unreadable.chmod(0)
+        self.assertIn("44444444.jsonl", self.digest()[2])
+        shutil.rmtree(self.source)
+        code, out, err = self.digest("--yes")
+        self.assertEqual((code, err), (0, "cost, as claude reports it: $0.02\n"))
+        self.assertIn("Last harvest: ", out)
+        self.assertNotIn("Not archived", out)
+
+    def test_a_temporary_folder_is_left_out_unless_it_is_named(self) -> None:
+        self.transcript(
+            record("user", "a", "how many walruses? a secret word", cwd="/tmp/trial"),
+            name=f"-tmp-trial/{OWN}.jsonl",
+        )
+        shutil.rmtree(self.source / "-made-up-project")
+        shutil.rmtree(self.archive)
+        (self.home / "gleanings.db").unlink()
+        self.harvest()
+        self.summarised(self.archive / "-tmp-trial")
+        code, out, _ = self.digest("--yes")
+        self.assertEqual((code, self.runs()), (1, []))
+        self.assertIn("1 session that ran in a temporary folder is left out.", out)
+        code, out, _ = self.digest("--yes", "--project", "trial")
+        self.assertEqual((code, len(self.runs())), (0, 1))
+        self.assertNotIn("temporary", out)
 
     def test_an_answer_in_the_wrong_form_is_still_shown(self) -> None:
         self.replies(walrus=reply("Fish are\nneeded\x1b[1m"))
@@ -237,7 +328,8 @@ class DigestTest(WithClaude):
 
     def test_nothing_to_write_it_from(self) -> None:
         code, out, _ = self.digest("--yes", "--project", "nowhere")
-        self.assertEqual((code, out), (1, "0 summaries.\n"))
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("0 summaries.\nLast harvest: "), out)
         self.assertEqual(self.runs(), [])
 
     def test_a_summary_that_cannot_be_read_is_named(self) -> None:
