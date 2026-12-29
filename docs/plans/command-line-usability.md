@@ -136,6 +136,13 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
 - 2026-12-29 — Stage 1's checks, on `0b48472`: `python3.15 -m unittest`, run a module at a time, 195 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. On the real database, `ls`, `ls -l` and `ls -ll`
   printed the same bytes as 0.1.0's `list --short`, `list` and `list --full`, and `ls` did so in a terminal too.
+- 2026-12-29 — review: standard, a7f98f0..94f3dfa, 68 s, 56,270 tokens, 1 Warning, 2 Suggestions
+  - Warning · tests/test_listing.py · the exit codes of plain `ls` had no test when something is unread or stray
+  - Suggestion · README.md · the title line in `ls -l` was no longer explained
+  - Suggestion · docs/backlog.md · two items still called the listing `list`
+- 2026-12-29 — all three fixed in `fe37a59`, and checked against the findings without another review, as no code changed
+  outside the tests. Each of six faults put into `cli.py` made a test fail. On `fe37a59`: `python3.15 -m unittest`, run a
+  module at a time, 195 tests passed; Ruff's check and format, clean.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
