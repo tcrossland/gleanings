@@ -11,13 +11,13 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- [ ] A headline for each summary, and an offer to rename the session: [the plan](plans/headline.md)
+- (none — no active plan)
 
 ## Next
 
 ### Unscheduled
 - [ ] Use a session's own closing note where it has one: have `summarise` prefer the name and the open items that Claude gave when the session was wrapped up, unless something later changes them — feat — value: M, effort: L — why now: it changes the same instructions as the headline, and what was left undone is the least reliable part of a summary. Minnel's `/wrap` is one source of such a note. It stays optional, as most sessions have none. Try it on a few sessions first, which needs approval of the cost
-- [ ] Summarise the 610 sessions that have no summary, with Haiku 5.5 — chore — value: H, effort: L — why now: once the headline and the item above are done. The estimate was $2.51 on 2026-12-29. It needs a new estimate and approval of the cost
+- [ ] Summarise the 610 sessions that have no summary, with Haiku 5.5 — chore — value: H, effort: L — why now: once the item above is done. The estimate was $2.51 on 2026-12-29. It needs a new estimate and approval of the cost
 - [ ] Package it as a `gleanings` command that runs from any folder — feat — value: H, effort: L — why now: `python3.15 -m gleanings` works only from the repository's folder
 - [ ] `show <session>`: print a session's details, summary and conversation, and the command that resumes it — feat — value: H, effort: M — why now: `search` and `list` give an id, and no command opens it
 - [ ] Accept the first few characters of a session's id wherever an id is taken, and refuse them if they fit more than one — feat — value: H, effort: L — why now: the short format of `list` needs ids that fit on its line
@@ -33,4 +33,4 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 - [ ] An API, or a GUI or web page, over the archive and database — feat — value: L, effort: H — why now: not yet, as the commands should settle first. A server or a dependency outside the standard library would need a decision of its own
 
 ## Parked (with reason)
-- (none)
+- A `rename` command that makes a headline the session's own title in Claude Code: the desktop app ignores a title added to a transcript, as tried on 2026-12-29, and most sessions are the app's. Look again if the app starts to read it, or if most sessions are run in a terminal. [The plan](plans/archive/headline.md) has the design

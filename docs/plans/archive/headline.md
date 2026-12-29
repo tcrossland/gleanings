@@ -1,6 +1,6 @@
 # Plan: a headline for each summary, and an offer to rename the session   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3
+**Status:** done (2026-12-29). Stage 3 was dropped after its first step
 
 ## Goal
 
@@ -75,7 +75,7 @@ Model: Sonnet 5.6. The design is settled and the output is easy to check. Move u
 - Acceptance: a session with a headline shows it first in all three commands; one without looks as it does now; a rebuilt
   database holds the same headlines.
 
-## Stage 3 — Offer to rename   [current]
+## Stage 3 — Offer to rename   [dropped 2026-12-29]
 
 Model: Opus 5.6, as it is the only code that writes to Claude Code's own files. Nothing would move it down.
 
@@ -115,7 +115,7 @@ headlines too, is an estimated $0.53.
   (Claude Code 2.1.358), and everything before it was unchanged. The app, which keeps the title in a file of its own,
   still showed the old title before a restart, and after one. Claude Code itself writes the title again at every turn, so
   a changed one might not last once the session is resumed; that wasn't tested. Work on the stage has stopped, as
-  planned, until the user decides whether to keep the command.
+  planned, for the user to decide whether to keep the command.
 - 2026-12-29 — Stage 1's checks, on `b270978`: `python3.15 -m unittest`, 129 tests passed; Ruff's check and format, clean.
 - 2026-12-29 — Stage 2's checks, on `4a87303`: `python3.15 -m unittest`, 133 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 15 faults put into the new code made a
@@ -134,5 +134,9 @@ headlines too, is an estimated $0.53.
   the prompts, the ending and the passages behind the headline. The user accepted the headlines, which closed the stage.
 
 ## Decisions
+
+- 2026-12-29 — no `rename` command, so `gleanings` still never writes to `~/.claude/projects`. The desktop app ignores a
+  title added to a transcript, and 667 of the 671 transcripts looked at came from the app. The app has its own way to
+  rename a session, which Claude can use when asked.
 
 ## Corrections
