@@ -12,14 +12,25 @@ built from the archive, and summaries on request. Each stage merges on its own a
 
 - Everything the brief rules out.
 - Deleting anything, including old copies in the archive.
-- Packaging and installation. It runs as `python3.15 gleanings.py`.
+- Packaging and installation. It runs as `python3.15 -m gleanings`.
 - Scheduling. The user runs `harvest`.
 
 ## Design
 
-**Files.** `gleanings.py` holds the whole tool and `test_gleanings.py` the tests. By default the output goes to
-`~/.local/share/gleanings/`: `archive/` for the copies and `gleanings.db` for the database. `--source` and `--home`
-change where it reads and writes, which is how the tests run.
+**Modules.** `gleanings/` is a package with one module for each job. Each imports only from those above it in this list,
+and `outcome.py`, which holds what a command did, is shared:
+
+- `copies.py`: one compressed copy, made, read back and compared.
+- `archive.py`: every copy, for `harvest` and `check`.
+- `masking.py`: hiding credentials in text.
+- `transcripts.py`: what to keep of a transcript, from its lines alone. It reads and writes nothing.
+- `database.py`: the tables, and loading them from the archive.
+- `cli.py`: the commands, their guards and what they print.
+
+Search and summaries each get a module between `database.py` and `cli.py`. `tests/` follows the same division.
+
+**Where things go.** By default the output goes to `~/.local/share/gleanings/`: `archive/` for the copies and
+`gleanings.db` for the database. `--source` and `--home` change where it reads and writes, which is how the tests run.
 
 **One direction.** Transcripts are copied to the archive, and the database is built from the archive. Nothing but the
 copying step reads `~/.claude/projects`, apart from `check`. A rebuild therefore uses the same code as a normal run.
@@ -28,8 +39,7 @@ copying step reads `~/.claude/projects`, apart from `check`. A rebuild therefore
 its modification time is set to the original's. `harvest` uses those two to skip unchanged files. `check` doesn't trust
 them: it decompresses each copy and compares it with the original, byte by byte.
 
-**Size.** The brief's limit is about 500 lines. A rough budget is 180 for stage 1, 220 for stage 2 and 100 for stage 3,
-tests apart. These are guesses.
+**Size.** There is no limit on lines. A module that takes on a second job is split.
 
 ---
 
@@ -80,7 +90,7 @@ masking test below fails twice. A judgement, not a measured run.
 - [x] Write the parser as a pure function from one line to a typed record, or to "unknown" with its type. List the
       types that are known and ignored.
 - [x] Create the tables: `sessions`, `messages`, `calls`, `files` (what has been read from the archive, and how far)
-      and a full-text index over messages, commands and summaries. Document them in the file's opening comment.
+      and a full-text index over messages, commands and summaries. Document them in the module's opening comment.
 - [x] Load from the archive, older copies included, storing each `uuid` once. Reload a copy only when it has changed.
 - [x] Take cost from the last `cost-state` record of each session id. Leave it empty when there is none.
 - [x] Link subagent text to its parent session.
@@ -194,8 +204,9 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29, Stage 2 — a session with copies in two folders takes its highest cost, since the total never falls. A
   forked session repeats records of the one it came from, and they stay with the one loaded first.
 - 2026-12-29, Stage 2 — built by Opus 5.6, not Sonnet 5.6, as it carried on in the session that built stage 1.
-- 2026-12-29, Stage 2 — the tool is 604 lines, over the brief's limit of about 500, with search and summaries to come.
-  The user decides whether to raise the limit or cut something.
+- 2026-12-29, Stage 2 — at 604 lines the single file did four jobs, so it became the package described under Design. The
+  user dropped the 500-line limit in favour of a sound structure. Databases built from the real archive before and after
+  the split hold the same rows. One behaviour was added: `harvest` reports archive folders that it can't read.
 - 2026-12-29, Stage 2 — acceptance, on 8,422 real files, 3,073 of them transcripts:
   - Two builds gave the same rows. All 486,903 `uuid`s found by a separate count were there.
   - Cost matched the last `cost-state` record for all 655 sessions, 12 with records in more than one file. 78 have none.
@@ -203,6 +214,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - A full harvest took 25 seconds and one with nothing new 1 second. The source folder was unchanged.
   - The database takes 378 MB.
 - 2026-12-29, Stage 2 — checks run on df9af11: `python3.15 -m unittest`, 46 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29, Stage 2 — checks run on 98786eb: `python3.15 -m unittest`, 47 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
@@ -214,6 +227,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29 — keep summaries as files in the archive — because they are the only part that costs money to make again.
   This answers the brief's second open question.
 - 2026-12-29 — write tests with `unittest` — because it needs no dependency.
+- 2026-12-29 — a package of small modules instead of one file with a line limit — because the user cares about structure,
+  not length, and the parts can then be read and tested apart.
 
 ## Corrections
 

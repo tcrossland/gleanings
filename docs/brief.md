@@ -4,14 +4,15 @@
 
 ## What it is
 
-`gleanings` keeps Claude Code sessions after their transcripts expire. It is one Python file that does three things:
+`gleanings` keeps Claude Code sessions after their transcripts expire. It does three things:
 
 - copies each transcript, compressed, into an archive;
 - puts the useful text in a SQLite database for searching;
 - summarises a session with a Claude model, when asked.
 
 It says when a transcript is safe to let expire. It never changes one: Claude Code's own retention setting does the
-deleting. It should be small enough to read in one sitting, because it reads everything.
+deleting. It should be easy to read and to trust, because it reads everything: small modules with one job each, and nothing
+outside Python's standard library.
 
 ## Why
 
@@ -29,7 +30,8 @@ deleting. It should be small enough to read in one sitting, because it reads eve
 | `check` | Lists transcripts with no good copy: missing, changed since, or damaged |
 | `summarise <session>` | Writes a summary of one session, or of those matching `--project` and `--since` |
 
-Anything else is a query: the database opens in plain `sqlite3`, and its tables are documented in the file.
+Anything else is a query: the database opens in plain `sqlite3`, and its tables are documented in
+`gleanings/database.py`.
 
 ## The archive
 
@@ -119,7 +121,7 @@ Stage 1 is useful alone: once `check` passes, an age limit can be set.
 - Ten questions about past work, written before search is built, are answered from the database alone.
 - Ten summaries have been read against their sessions, with no invented outcome.
 - A full harvest takes under a minute, and one with nothing new under 5 seconds.
-- The file is under about 500 lines. If it can't be, something is cut before the limit is raised.
+- Each module has one job, and imports run in one direction, with no cycles.
 
 ## Open question
 
