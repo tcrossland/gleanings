@@ -1,6 +1,6 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3, not started
+**Status:** in progress — Stage 3 of 3, built, trial on ten sessions to do
 <!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
 
 ## Goal
@@ -117,23 +117,23 @@ Acceptance:
 - A harvest that includes the database still meets the times in stage 1. If it can't, the measured time is recorded and
   the user decides.
 
-## Stage 3 — Summaries   [not started]
+## Stage 3 — Summaries   [current]
 
 **Model:** Opus 5.6 to write the prompt and compare the results. The summaries themselves start on Haiku 5.5, and the
 trial decides whether that is good enough. A judgement, not a measured run.
 
-- [ ] First run `claude -p` by hand with `--tools ""`, `--safe-mode` and `--no-session-persistence` on made-up text.
+- [x] First run `claude -p` by hand with `--tools ""`, `--safe-mode` and `--no-session-persistence` on made-up text.
       Confirm that the flags work together and that no transcript is added. If one is, stop and choose another way.
-- [ ] Select sessions by id, or by `--project` and `--since`. Skip those with an up-to-date summary.
-- [ ] Without `--yes`, print the number of sessions, the model and the estimated cost, and send nothing. The estimate
+- [x] Select sessions by id, or by `--project` and `--since`. Skip those with an up-to-date summary.
+- [x] Without `--yes`, print the number of sessions, the model and the estimated cost, and send nothing. The estimate
       uses prices written in the file with the date they were read.
-- [ ] Build the input from the masked text in the database, passed on standard input and never as an argument. Mark it
+- [x] Build the input from the masked text in the database, passed on standard input and never as an argument. Mark it
       as material to summarise.
-- [ ] Ask for four parts: goal, outcome, decisions and what was left undone. Allow "not clear from the transcript".
-- [ ] Store each summary in the archive as a small file with the model, date and a hash of the text it was made from.
+- [x] Ask for four parts: goal, outcome, decisions and what was left undone. Allow "not clear from the transcript".
+- [x] Store each summary in the archive as a small file with the model, date and a hash of the text it was made from.
       The database loads it from there, so a rebuild keeps it. Mark it out of date when the hash no longer matches.
-- [ ] Carry on after a failed session, report it, and don't store an empty or partial summary.
-- [ ] Add the changelog line.
+- [x] Carry on after a failed session, report it, and don't store an empty or partial summary.
+- [x] Add the changelog line.
 
 Acceptance:
 
@@ -287,6 +287,12 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   3,075 real transcripts took 22 seconds and lost nothing. Nine of the ten questions pass, and 94% of the titles.
 - 2026-12-29, Stage 2 — checks run on dfcd9b0: `python3.15 -m unittest`, 72 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29, Stage 3 — tried `claude -p` 2.1.358 on made-up text. The flags work together, and no transcript is added.
+  It caches the prompt for an hour, which doubles the price of text sent once, so caching is turned off. `--json-schema`
+  works without tools, adds about 500 tokens and sends the text once. A planted instruction didn't change the form of the
+  summary on Haiku 5.5 or Sonnet 5.6. A refusal still costs what was sent.
+- 2026-12-29, Stage 3 — the text sent is 28 million characters over 654 sessions, not the 71 million in the brief, because
+  text that Claude Code adds is left out. Estimates for all of them: $3 on Haiku 5.5, $33 on Sonnet 5.6, $66 on Opus 5.6.
 
 ## Decisions
 
@@ -300,6 +306,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29 — a package of small modules instead of one file with a line limit — because the user cares about structure,
   not length, and the parts can then be read and tested apart.
 - 2026-12-29 — search matches any of the words, not all — because people type questions, and half-remember the words.
+- 2026-12-29 — the summaries' files, not the database, say which sessions have one — because a run that is cut off leaves
+  files that were paid for but not loaded.
 
 ## Corrections
 
