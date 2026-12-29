@@ -128,7 +128,8 @@ headline. Without a headline, it has the session's title in Claude Code. Session
 is any summary that is out of date. The short id is enough for `show`. In a terminal, long lines are cut to fit.
 
 `gleanings ls -l` prints the summaries instead, grouped by project, oldest first. It only counts the sessions that have
-none. Each entry gives the goal, the outcome, and how many decisions and unfinished things there are:
+none. Each entry gives the goal, the outcome, and how many decisions and unfinished things there are. The session's
+title in Claude Code is given too, if it differs from the headline:
 
 ```text
 ~/src/zoo: 1 summary, 2026-01-14

@@ -311,12 +311,14 @@ class ListingTest(Sandbox):
         damaged = self.both(SECOND, "2026-01-02", "/made/shop")
         self.harvest()
         damaged.write_text(json.dumps({"goal": "only"}))
-        code, out, err = self.run_command("ls", "-l")
-        self.assertEqual(code, 1)
-        self.assertIn(SECOND, err)
-        self.assertIn(FIRST, out)
-        self.assertIn("1 matching session has none", out)
-        self.listed("-l", "--project", "zoo")  # which reports nothing
+        for arguments in ((), ("-l",)):
+            with self.subTest(arguments):
+                code, out, err = self.run_command("ls", *arguments)
+                self.assertEqual(code, 1)
+                self.assertIn(SECOND, err)
+                self.assertIn("Title 3", out)
+                self.assertIn("1 matching session has none", out)
+                self.listed(*arguments, "--project", "zoo")  # which reports nothing
 
     def test_long_text_is_wrapped_and_names_stay_whole(self) -> None:
         project = self.session(FIRST, "2026-01-01")
@@ -370,20 +372,29 @@ class ListingTest(Sandbox):
         self.harvest()
         closed.chmod(0)
         self.addCleanup(closed.chmod, 0o700)
-        code, out, err = self.run_command("ls", "-l")
-        self.assertEqual(code, 1)
-        self.assertEqual(err, "summaries not loaded: archive/-made-shop: Permission denied\n")
-        self.assertIn("1 matching session has none.", out)
+        for arguments in ((), ("-l",)):
+            with self.subTest(arguments):
+                code, out, err = self.run_command("ls", *arguments)
+                self.assertEqual(code, 1)
+                self.assertEqual(
+                    err, "summaries not loaded: archive/-made-shop: Permission denied\n"
+                )
+                self.assertIn("1 matching session has none.", out)
+                # which reports nothing, as none is missing there
+                self.listed(*arguments, "--project", "zoo")
         self.assertIn("summaries not loaded", self.run_command("summarise", SECOND)[2])
-        self.listed("-l", "--project", "zoo")  # which reports nothing, as none is missing there
 
     def test_unreadable_archive_is_reported(self) -> None:
         self.both(FIRST, "2026-01-01")
         self.harvest()
         self.archive.chmod(0)
         self.addCleanup(self.archive.chmod, 0o700)
-        code, _, err = self.run_command("ls", "-l")
-        self.assertEqual((code, err), (1, "summaries not loaded: archive: Permission denied\n"))
+        for arguments in ((), ("-l",)):
+            with self.subTest(arguments):
+                code, _, err = self.run_command("ls", *arguments)
+                self.assertEqual(
+                    (code, err), (1, "summaries not loaded: archive: Permission denied\n")
+                )
 
     def test_summary_of_a_session_not_in_the_database_is_counted(self) -> None:
         project = self.both(FIRST, "2026-01-01").parent.name
@@ -397,10 +408,12 @@ class ListingTest(Sandbox):
         (self.source / SESSION).unlink()
         self.summary(FIRST, "-made-zoo")
         self.run_command("harvest")
-        self.assertEqual(
-            self.run_command("ls", "-l"),
-            (1, "0 summaries. 1 more is for sessions not in the database.\n", ""),
-        )
+        for arguments in ((), ("-l",)):
+            with self.subTest(arguments):
+                self.assertEqual(
+                    self.run_command("ls", *arguments),
+                    (1, "0 summaries. 1 more is for sessions not in the database.\n", ""),
+                )
 
     def test_anything_unread_is_reported_when_all_is_asked_for(self) -> None:
         project = self.both(FIRST, "2026-01-01").parent.name
