@@ -112,6 +112,10 @@ headlines too, is an estimated $0.53.
 ## Deviations
 
 - 2026-12-29 — Stage 1's checks, on `b270978`: `python3.15 -m unittest`, 129 tests passed; Ruff's check and format, clean.
+- 2026-12-29 — Stage 2's checks, on `4a87303`: `python3.15 -m unittest`, 133 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 15 faults put into the new code made a
+  test fail. A database rebuilt from the real archive in 20 seconds had the same number of rows in each table as the old
+  one, and `list` and `search` printed the same as before in eight comparisons, as no summary there has a headline.
 - 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
   were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
   and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,
