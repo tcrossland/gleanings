@@ -30,7 +30,7 @@ the gigabytes.
 
 - Test: `python3.15 -m unittest`
 - Lint / format: `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`
-- Run: `python3.15 gleanings.py <command>`
+- Run: `python3.15 -m gleanings <command>`
 
 ## Conventions
 

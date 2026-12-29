@@ -1,0 +1,18 @@
+"""What a command did, and what it has to say about it."""
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Outcome:
+    counts: Counter[str] = field(default_factory=Counter)  # how many files had each result
+    problems: tuple[str, ...] = ()  # each needs attention, and makes the command fail
+    notes: tuple[str, ...] = ()  # worth saying, but nothing has gone wrong
+
+    def __add__(self, other: Outcome) -> Outcome:
+        return Outcome(
+            self.counts + other.counts,
+            self.problems + other.problems,
+            self.notes + other.notes,
+        )

@@ -1,0 +1,198 @@
+"""The database: the archive's text, in tables and a full-text index.
+
+It is built from the archive alone. Delete it and the next harvest builds it again. For use with
+`sqlite3`, its tables are:
+
+sessions  one row for each session with a message: project (its folder's name), the directory and
+          branch it was last in, title, when it started and ended, and cost in US dollars, which is
+          empty when Claude Code recorded none
+messages  one row for each prompt, reply or other record, once, even if several transcripts hold it.
+          text is empty where there was none to keep, as with tool output and thinking. agent is
+          the subagent, if any. origin says where a user message came from: "human", "meta" (added
+          by Claude Code), "summary" (of a compacted conversation) or a name of Claude Code's own
+calls     one row for each tool call: its command or path, if it had one, and whether it failed
+          (1 or 0, empty if it has no result)
+passages  the text of messages and the commands of calls together, searched through passages_index:
+          SELECT p.* FROM passages_index JOIN passages p ON p.id = passages_index.rowid
+          WHERE passages_index MATCH 'word'
+files     the copies that have been loaded
+"""
+
+import sqlite3
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing
+from itertools import count, repeat
+from pathlib import Path
+from typing import NamedTuple
+
+from gleanings.archive import find_files
+from gleanings.copies import Damaged, is_set_aside_as_damaged, read_lines
+from gleanings.outcome import Outcome
+from gleanings.transcripts import (
+    Session,
+    Transcript,
+    is_transcript,
+    own_session,
+    parse_transcript,
+)
+
+WORKERS = 6  # processes, as parsing holds the interpreter lock
+
+# Raise this when the tables, the parser or the masking change: the database is then rebuilt.
+SCHEMA_VERSION = 1
+SCHEMA = """
+CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER, modified INTEGER);
+CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT, directory TEXT, branch TEXT, title TEXT,
+    started TEXT, ended TEXT, cost REAL);
+CREATE TABLE messages (id INTEGER PRIMARY KEY, uuid TEXT UNIQUE, session TEXT, agent TEXT,
+    time TEXT, role TEXT, origin TEXT, text TEXT);
+CREATE TABLE calls (id INTEGER PRIMARY KEY, call TEXT UNIQUE, session TEXT, agent TEXT,
+    time TEXT, tool TEXT, command TEXT, path TEXT, failed INTEGER);
+CREATE INDEX messages_by_session ON messages (session, time);
+CREATE INDEX calls_by_session ON calls (session, time);
+CREATE VIEW passages AS  -- messages and calls take their ids from one sequence
+    SELECT id, session, time, text FROM messages WHERE text IS NOT NULL
+    UNION ALL SELECT id, session, time, command FROM calls WHERE command IS NOT NULL;
+CREATE VIRTUAL TABLE passages_index USING fts5(text, content='passages', content_rowid='id');
+"""
+
+ADD_MESSAGE = """
+INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO NOTHING
+"""
+ADD_CALL = """
+INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed)
+"""
+# A session's cost is a running total, so the highest is the latest.
+ADD_SESSION = """
+INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    cost = max(ifnull(cost, excluded.cost), ifnull(excluded.cost, cost))
+"""
+UPDATE_SESSION = f"""{ADD_SESSION},
+    project = excluded.project, directory = excluded.directory, branch = excluded.branch,
+    title = ifnull(excluded.title, title),
+    started = min(started, excluded.started), ended = max(ended, excluded.ended)
+"""
+INDEX_PASSAGES = """
+INSERT INTO passages_index (rowid, text) SELECT id, text FROM passages WHERE id > ?
+"""
+
+
+class File(NamedTuple):
+    """A copy in the archive. One whose size or date has changed needs loading again."""
+
+    name: str
+    size: int
+    modified: int
+
+
+def open_database(path: Path) -> sqlite3.Connection:
+    """The database, made afresh if there is none or another version of this tool made it."""
+    database = sqlite3.connect(path)
+    if database.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        database.close()
+        path.unlink()
+        database = sqlite3.connect(path)
+        database.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;")
+    return database
+
+
+def find_new(archive: Path, database: sqlite3.Connection) -> tuple[list[File], tuple[str, ...]]:
+    """The transcripts to load, in the order to load them, and a line for each thing unread.
+
+    A forked session repeats records of the one it came from, and the first to be loaded keeps
+    them. So sessions come before subagents, and older ones before newer.
+    """
+    loaded = set(database.execute("SELECT name, size, modified FROM files"))
+    names, unread = find_files(archive)
+    states = [
+        (name, (archive / name).stat())
+        for name in names
+        if name.suffix == ".zst"
+        and is_transcript(name.with_suffix(""))
+        and not is_set_aside_as_damaged(name)
+    ]
+    files = [File(str(name), state.st_size, state.st_mtime_ns) for name, state in states]
+    new = sorted(
+        (file for file in files if file not in loaded),
+        key=lambda file: ("subagents" in Path(file.name).parts, file.modified, Path(file.name)),
+    )
+    return new, tuple(f"in the archive, {problem}" for problem in unread)
+
+
+def read_transcript(archive: Path, file: File) -> Transcript | str:
+    """What a copy holds, or why it can't be read."""
+    try:
+        return parse_transcript(read_lines(archive / file.name), Path(file.name).parts[0])
+    except (OSError, Damaged) as error:
+        return str(error)
+
+
+def read_all(archive: Path, files: list[File]) -> Iterator[tuple[File, Transcript | str]]:
+    if len(files) < WORKERS:  # then starting processes takes longer than it saves
+        yield from zip(files, map(read_transcript, repeat(archive), files), strict=False)
+        return
+    with ProcessPoolExecutor(WORKERS) as pool:
+        yield from zip(files, pool.map(read_transcript, repeat(archive), files), strict=False)
+
+
+def last_id(database: sqlite3.Connection) -> int:
+    """The highest id in use. Messages and calls take theirs from one sequence."""
+    found = database.execute("SELECT max(id) FROM messages UNION ALL SELECT max(id) FROM calls")
+    return max(value or 0 for (value,) in found)
+
+
+def add_records(database: sqlite3.Connection, transcript: Transcript, ids: Iterator[int]) -> None:
+    database.executemany(ADD_MESSAGE, ((next(ids), *row) for row in transcript.messages))
+    database.executemany(ADD_CALL, ((next(ids), *row) for row in transcript.calls))
+
+
+def add_sessions(database: sqlite3.Connection, found: Iterable[tuple[str | None, Session]]) -> None:
+    """Add sessions, each given with the one that its transcript is the main record of.
+
+    What a session's own transcript says wins, and the one that ended last wins among several.
+    """
+    own = [session for main, session in found if session.id == main]
+    others = [session for main, session in found if session.id != main]
+    database.executemany(UPDATE_SESSION, sorted(own, key=lambda session: session.ended))
+    database.executemany(ADD_SESSION, sorted(others, key=lambda session: session.ended))
+
+
+def load(archive: Path, database: sqlite3.Connection) -> Outcome:
+    """Add what is new in the archive to the database: all of it, or nothing if this fails."""
+    files, unread = find_new(archive, database)
+    problems, sessions = [], []
+    unfamiliar: Counter[str] = Counter()
+    before = last_id(database)
+    ids = count(before + 1)
+    with database:
+        for file, transcript in read_all(archive, files):
+            if isinstance(transcript, str):
+                problems.append(f"not loaded into the database: {file.name}: {transcript}")
+                continue
+            add_records(database, transcript, ids)
+            database.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", file)
+            main = own_session(Path(file.name))
+            sessions += [(main, session) for session in transcript.sessions]
+            unfamiliar += transcript.unfamiliar
+        add_sessions(database, sessions)
+        database.execute(INDEX_PASSAGES, [before])
+    return Outcome(
+        Counter({"loaded into the database": len(files) - len(problems)}),
+        (*unread, *problems),
+        tuple(
+            f"archived, but not in the database: {what}: {times}"
+            for what, times in sorted(unfamiliar.items())
+        ),
+    )
+
+
+def update(archive: Path, path: Path) -> Outcome:
+    try:
+        with closing(open_database(path)) as database:
+            return load(archive, database)
+    except sqlite3.Error as error:
+        return Outcome(problems=(f"the database wasn't updated: {error}",))

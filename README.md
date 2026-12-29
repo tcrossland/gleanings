@@ -5,7 +5,7 @@ Keeps your Claude Code sessions after their transcripts expire.
 Claude Code saves each session as a transcript under `~/.claude/projects`. By default it deletes a transcript after 30
 days, except for sessions from the desktop app's Code tab, which it keeps at any age unless your organisation's
 settings say otherwise. `gleanings` copies them all into a compressed archive, tells you when every copy is good, and
-puts their text in a database. It is one Python file with no dependencies, and it never changes a transcript.
+puts their text in a database. It needs nothing but Python's standard library, and it never changes a transcript.
 
 **If you use Claude Code in a terminal, run `harvest` now,** and at least once in every 30 days after that.
 
@@ -16,14 +16,14 @@ A search command and summaries are planned: see [the brief](docs/brief.md).
 It needs macOS or Linux and Python 3.15 or later. It has been run on macOS only. From this folder:
 
 ```bash
-python3.15 gleanings.py harvest
+python3.15 -m gleanings harvest
 ```
 
 copies new and changed transcripts to `~/.local/share/gleanings/archive`. Run it again at any time: it skips files
 that haven't changed.
 
 ```bash
-python3.15 gleanings.py check
+python3.15 -m gleanings check
 ```
 
 compares every transcript with its copy, byte by byte, and lists any that aren't safely archived. It exits with 0 only
@@ -45,7 +45,7 @@ holds exact copies. Only your user account can read it, but it isn't encrypted.
 
 `harvest` also loads prompts, replies, shell commands and the paths of files that tools used into
 `~/.local/share/gleanings/gleanings.db`. Tool output, thinking and images stay in the archive only. The tables are
-described at the top of [gleanings.py](gleanings.py), and any SQLite client can read them. This finds ten passages that
+described at the top of [database.py](gleanings/database.py), and any SQLite client can read them. This finds ten passages that
 hold both words:
 
 ```bash

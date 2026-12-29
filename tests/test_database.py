@@ -1,0 +1,302 @@
+"""What reaches the database from transcripts."""
+
+import contextlib
+import json
+import os
+import sqlite3
+from unittest import mock
+
+from gleanings import database
+from tests.support import SESSION, Sandbox
+
+OWN = "11111111-1111-1111-1111-111111111111"
+
+
+def record(kind: str, uuid: str, content: object, **others: object) -> dict[str, object]:
+    return {
+        "type": kind,
+        "uuid": uuid,
+        "sessionId": OWN,
+        "timestamp": f"2026-01-01T00:00:{len(uuid):02}.000Z",
+        "cwd": "/made/up",
+        "gitBranch": "main",
+        "version": "9.9.9",
+        "message": {"content": content},
+    } | others
+
+
+def call(uuid: str, name: str, **given: object) -> dict[str, object]:
+    return record(
+        "assistant",
+        uuid,
+        [{"type": "tool_use", "id": f"call-{uuid}", "name": name, "input": given}],
+    )
+
+
+def result(uuid: str, of: str, failed: bool) -> dict[str, object]:
+    block = {"type": "tool_result", "tool_use_id": f"call-{of}", "is_error": failed}
+    return record("user", uuid, [block | {"content": "made-up output"}])
+
+
+class DatabaseTest(Sandbox):
+    def transcript(self, *records: object, name: str = SESSION) -> None:
+        self.write(name, b"".join(json.dumps(item).encode() + b"\n" for item in records))
+
+    def rows(self, query: str) -> list[tuple]:
+        with contextlib.closing(sqlite3.connect(self.home / "gleanings.db")) as connection:
+            return connection.execute(query).fetchall()
+
+    def everything(self) -> list[list[tuple]]:
+        tables = "files", "sessions", "messages", "calls", "passages", "passages_index"
+        return [self.rows(f"SELECT * FROM {table} ORDER BY 1") for table in tables]
+
+    def test_what_is_kept(self) -> None:
+        self.transcript(
+            record("user", "a", "a prompt", origin={"kind": "human"}),
+            record("assistant", "bb", [{"type": "thinking", "thinking": "hidden"}]),
+            record("assistant", "ccc", [{"type": "text", "text": "a reply"}]),
+            call("dddd", "Bash", command="make test"),
+            result("eeeee", "dddd", True),
+            call("ffffff", "Read", file_path="/made/up/file"),
+            record("user", "ggggggg", "added by Claude Code", isMeta=True),
+            {"type": "ai-title", "aiTitle": "Suggested", "sessionId": OWN},
+            {"type": "custom-title", "customTitle": "Chosen", "sessionId": OWN},
+            {"type": "ai-title", "aiTitle": "Suggested again", "sessionId": OWN},
+            {"type": "cost-state", "totalCostUSD": 1, "sessionId": OWN},
+            {"type": "cost-state", "totalCostUSD": 2.5, "sessionId": OWN},
+        )
+        self.assertIn("1 loaded into the database", self.harvest())
+        self.assertEqual(
+            self.rows("SELECT uuid, role, origin, text FROM messages ORDER BY uuid"),
+            [
+                ("a", "user", "human", "a prompt"),
+                ("bb", "assistant", None, None),
+                ("ccc", "assistant", None, "a reply"),
+                ("dddd", "assistant", None, None),
+                ("eeeee", "user", None, None),
+                ("ffffff", "assistant", None, None),
+                ("ggggggg", "user", "meta", "added by Claude Code"),
+            ],
+        )
+        self.assertEqual(
+            self.rows("SELECT tool, command, path, failed FROM calls ORDER BY time"),
+            [("Bash", "make test", None, 1), ("Read", None, "/made/up/file", None)],
+        )
+        times = "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:07.000Z"
+        self.assertEqual(
+            self.rows("SELECT * FROM sessions"),
+            [(OWN, "-made-up-project", "/made/up", "main", "Chosen", *times, 2.5)],
+        )
+
+    def test_prompt_sent_while_claude_was_working_is_kept(self) -> None:
+        queued = {"type": "queued_command", "prompt": "also this", "origin": {"kind": "human"}}
+        self.transcript(record("attachment", "a", None, attachment=queued))
+        self.harvest()
+        self.assertEqual(
+            self.rows("SELECT role, origin, text FROM messages"), [("user", "human", "also this")]
+        )
+
+    def test_index_finds_messages_and_commands(self) -> None:
+        self.transcript(
+            record("user", "a", "find the walrus"), call("bb", "Bash", command="ls otter")
+        )
+        self.harvest()
+        found = """SELECT p.text FROM passages_index JOIN passages p ON p.id = passages_index.rowid
+            WHERE passages_index MATCH """
+        self.assertEqual(self.rows(f"{found} 'walrus'"), [("find the walrus",)])
+        self.assertEqual(self.rows(f"{found} 'otter'"), [("ls otter",)])
+
+    def test_growing_session_matches_a_rebuild(self) -> None:
+        first = record("user", "a", "one"), call("bb", "Bash", command="make")
+        self.transcript(*first)
+        self.harvest()
+        self.assertEqual(self.rows("SELECT failed FROM calls"), [(None,)])
+        self.transcript(*first, result("ccc", "bb", False), record("user", "dddd", "two"))
+        self.assertIn("1 loaded", self.harvest())
+        self.assertEqual(self.rows("SELECT failed FROM calls"), [(0,)])
+        self.assertNotIn("loaded", self.harvest())
+        query = """SELECT m.uuid, m.text, s.ended FROM messages m JOIN sessions s
+            ON s.id = m.session ORDER BY 1"""
+        grown = self.rows(query)
+        (self.home / "gleanings.db").unlink()
+        self.harvest()
+        self.assertEqual(self.rows(query), grown)
+        rebuilt = self.everything()
+        (self.home / "gleanings.db").unlink()
+        self.harvest()
+        self.assertEqual(self.everything(), rebuilt)
+
+    def test_history_outlives_its_transcript(self) -> None:
+        self.transcript(record("user", "a", "the first history"))
+        self.harvest()
+        self.transcript(record("user", "bb", "rewritten"))
+        self.harvest()
+        (self.source / SESSION).unlink()
+        self.write("-other/x.txt", b"x")
+        for _ in range(2):
+            self.harvest()
+            self.assertEqual(
+                self.rows("SELECT text FROM messages ORDER BY uuid"),
+                [("the first history",), ("rewritten",)],
+            )
+            (self.home / "gleanings.db").unlink()
+
+    def test_records_in_several_transcripts_are_kept_once(self) -> None:
+        shared = record("user", "a", "shared")
+        self.transcript(shared, {"type": "cost-state", "totalCostUSD": 3, "sessionId": OWN})
+        fork = "22222222-2222-2222-2222-222222222222"
+        self.transcript(
+            shared | {"sessionId": fork},
+            record("user", "bb", "only in the fork", sessionId=fork),
+            name=f"-made-up-project/{fork}.jsonl",
+        )
+        # The same session, continued from another folder.
+        self.transcript(
+            shared,
+            record("user", "ccc", "continued"),
+            {"type": "cost-state", "totalCostUSD": 4, "sessionId": OWN},
+            name=f"-moved/{OWN}.jsonl",
+        )
+        self.harvest()
+        self.assertEqual(
+            self.rows("SELECT session, text FROM messages ORDER BY uuid"),
+            [(OWN, "shared"), (fork, "only in the fork"), (OWN, "continued")],
+        )
+        self.assertEqual(
+            self.rows("SELECT id, project, cost FROM sessions ORDER BY id"),
+            [(OWN, "-moved", 4), (fork, "-made-up-project", None)],
+        )
+
+    def test_subagent_text_belongs_to_its_parent(self) -> None:
+        self.transcript(record("user", "a", "prompt"))
+        self.transcript(
+            record("assistant", "bb", [{"type": "text", "text": "x"}], agentId="z", cwd="/else"),
+            name=f"-made-up-project/{OWN}/subagents/agent-z.jsonl",
+        )
+        self.harvest()
+        self.assertEqual(
+            self.rows("SELECT session, agent FROM messages ORDER BY uuid"),
+            [(OWN, None), (OWN, "z")],
+        )
+        self.assertEqual(self.rows("SELECT directory FROM sessions"), [("/made/up",)])
+
+    def test_unrecognised_lines_are_reported(self) -> None:
+        self.transcript(
+            record("user", "a", [{"type": "text", "text": "kept"}, {"type": "hologram"}]),
+            {"type": "invented"},
+            {"type": "invented"},
+            {"type": "assistant", "message": "not as expected"},
+            ["not a record"],
+        )
+        with (self.source / SESSION).open("ab") as file:
+            file.write(b'{"type":"user","mess')
+        code, _, err = self.run_command("harvest")
+        self.assertEqual(code, 0)
+        for what in (
+            'block type "hologram", Claude Code 9.9.9: 1',
+            'record type "invented", Claude Code 9.9.9: 2',
+            'record of type "assistant" in an unfamiliar form, Claude Code 9.9.9: 1',
+            'record of type "None" in an unfamiliar form, Claude Code 9.9.9: 1',
+            "line that isn't valid JSON, Claude Code 9.9.9: 1",
+        ):
+            self.assertIn(f"archived, but not in the database: {what}\n", err)
+        self.assertEqual(self.rows("SELECT text FROM messages"), [("kept",)])
+        self.assertEqual(self.run_command("check")[0], 0)
+
+    def test_credentials_are_not_in_the_database_file(self) -> None:
+        # Put together here, so that no scanner takes this file to hold real ones.
+        body = "Q7" * 40
+        secrets = [
+            "sk-" + "ant-api03-" + body,
+            "sk-" + "proj-" + body,
+            "AKIA" + body[:16],
+            "ghp" + "_" + body[:36],
+            "github" + "_pat_" + body,
+            "glpat" + "-" + body[:20],
+            "xoxb" + "-" + body,
+            "hooks.slack.com" + "/services/T0/B0/" + body[:24],
+            "AIza" + body[:35],
+            "ya29" + "." + body,
+            "sk" + "_live_" + body[:24],
+            "npm" + "_" + body[:36],
+            "pypi" + "-" + body,
+            "hf" + "_" + body[:34],
+            "dop" + "_v1_" + "a7" * 32,
+            "SG" + "." + body[:22] + "." + body[:43],
+            "eyJ" + body + ".eyJ" + body + "." + body,
+            "-----BEGIN " + "RSA PRIVATE KEY-----\n" + body + "\n-----END RSA PRIVATE KEY-----",
+        ]
+        named = [
+            ("cut short: ", "-----BEGIN " + "PRIVATE KEY-----\n" + body, ". And more"),
+            ("postgres://someone:", "swordfish", "@host/db"),
+            ("Authorization: Bearer ", "Zx9" * 10, ""),
+            ("API_TOKEN=", "Zx9" * 6, ""),
+            ('"client_secret": "', "Zx9" * 6, '"'),
+        ]
+        for n, (before, secret, after) in enumerate(
+            [("use ", secret, " now") for secret in secrets] + named
+        ):
+            with self.subTest(before=before, n=n):
+                text = before + secret + after
+                self.transcript(
+                    record("user", f"a{n}", text, cwd=text, gitBranch=text),
+                    call(f"b{n}", "Bash", command=text, file_path=text),
+                    {"type": "custom-title", "customTitle": text, "sessionId": OWN},
+                )
+                self.harvest()
+                stored = (self.home / "gleanings.db").read_bytes().lower()
+                part = secret.split("\n")[1 if "\n" in secret else 0]
+                self.assertNotIn(part.lower().encode(), stored)
+                self.assertNotIn(part[-12:].lower().encode(), stored)
+                expected = before + "[masked]" + after
+                (found,) = self.rows(f"SELECT text FROM messages WHERE uuid = 'a{n}'")
+                self.assertEqual(found, (expected,))
+
+    def test_text_that_is_not_valid_unicode_is_stored(self) -> None:
+        self.write(SESSION, json.dumps(record("user", "a", "half \ud83d")).encode())
+        self.harvest()
+        self.assertEqual(self.rows("SELECT text FROM messages"), [("half ?",)])
+
+    def test_damaged_copy_is_reported_and_the_rest_loaded(self) -> None:
+        other = "-made-up-project/22222222-2222-2222-2222-222222222222.jsonl"
+        self.transcript(record("user", "a", "x" * 1000))
+        self.transcript(record("user", "bb", "whole"), name=other)
+        self.harvest()
+        (self.home / "gleanings.db").unlink()
+        whole, modified = self.copy().read_bytes(), self.copy().stat().st_mtime_ns
+        self.copy().write_bytes(whole[:-6] + bytes([whole[-6] ^ 1]) + whole[-5:])
+        os.utime(self.copy(), ns=(modified, modified))
+        code, _, err = self.run_command("harvest")
+        self.assertEqual(code, 1)
+        self.assertIn(f"not loaded into the database: {SESSION}.zst", err)
+        self.assertEqual(self.rows("SELECT text FROM messages"), [("whole",)])
+
+    def test_database_of_another_version_is_rebuilt(self) -> None:
+        self.transcript(record("user", "a", "text"))
+        self.harvest()
+        before = self.everything()
+        with mock.patch.object(database, "SCHEMA_VERSION", database.SCHEMA_VERSION + 1):
+            self.assertIn("1 loaded", self.harvest())
+        self.assertEqual(self.everything(), before)
+
+    def test_unusable_database_does_not_stop_the_archive(self) -> None:
+        self.home.mkdir()
+        (self.home / "gleanings.db").write_bytes(b"not a database, " * 100)
+        code, out, err = self.run_command("harvest")
+        self.assertEqual(code, 1)
+        self.assertIn("1 copied", out)
+        self.assertIn("the database wasn't updated", err)
+
+    def test_database_is_private(self) -> None:
+        self.harvest()
+        self.assertEqual((self.home / "gleanings.db").stat().st_mode & 0o077, 0)
+
+    def test_unreadable_archive_folder_is_reported(self) -> None:
+        self.transcript(record("user", "a", "text"))
+        self.harvest()
+        closed = self.archive / "-gone"
+        closed.mkdir(mode=0)
+        self.addCleanup(closed.chmod, 0o700)
+        code, _, err = self.run_command("harvest")
+        self.assertEqual(code, 1)
+        self.assertIn("in the archive, unreadable (Permission denied)", err)
