@@ -1,6 +1,6 @@
 # Plan: a headline for each summary, and an offer to rename the session   (approved 2026-12-29)
 
-**Status:** in progress — Stage 2 of 3
+**Status:** in progress — Stages 1 and 2 of 3 done, Stage 3 not started
 
 ## Goal
 
@@ -62,7 +62,7 @@ Model: Opus 5.6, as the wording is a judgement and the trial has to be read. A j
 The estimate for a sample of this size is $0.09, to be made again for the one chosen. The first trial cost 27% more than
 its estimate, so allow $0.12 for one round and $0.25 for two.
 
-## Stage 2 — Show it   [current]
+## Stage 2 — Show it   [done]
 
 Model: Sonnet 5.6. The design is settled and the output is easy to check. Move up if the layout needs rethinking.
 
@@ -120,6 +120,9 @@ headlines too, is an estimated $0.53.
   - Suggestion · gleanings/summarise.py · a headline label in another form can lose the whole answer
   - Suggestion · gleanings/search.py · search leads with an out-of-date headline without saying so
   - Suggestion · gleanings/summarise.py · quotes, a dash or a full stop around a headline are kept
+- 2026-12-29 — all three fixed, each with tests, and checked against its finding without another review. On
+  `b217480`: `python3.15 -m unittest`, 138 tests passed; Ruff's check and format, clean. Each of 17 faults put
+  into the fixes made a test fail, and the tidying changed none of the 20 trial headlines.
 - 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
   were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
   and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,
