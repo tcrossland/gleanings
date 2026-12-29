@@ -18,6 +18,8 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   the last text left once the archive has gone, and then `rm` still refused because of the symlink.
 - **Links to the database.** `database.discard` and `rebuild` have to act on the target.
 - **A writer without the lock.** `summarise --yes` shares `.summarising`; `rm` takes it alone.
+  In the digest review (2026-12-30, 8984f21..7299454) `summarise --digest --yes` returned before that lock, so `rm`
+  went ahead while a summary was being sent. Check each early return and new mode in `cli.run_summarise`.
 - **Which Claude Code is asked.** `claude.own_folder` has to be the folder deleted from.
 - **Lists of what stays.** Compare them with Claude Code's documentation, under "Application data".
 - **Untested** on 2026-12-30: both calls of `refuse_if_away` one at a time, `own_folder` in `cli.beside`,
