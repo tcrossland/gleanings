@@ -83,7 +83,7 @@ Claude Code's Agent SDK renames a past session by adding a `custom-title` record
 latest one counts. That is documented, and one added line needs no dependency. The desktop app also keeps each title in a
 file of its own, and nothing documents whether it reads one changed in the transcript.
 
-- [ ] Find that out first, with the user's approval: add a title to the transcript of one made-up session in the app, and
+- [x] Find that out first, with the user's approval: add a title to the transcript of one made-up session in the app, and
       see whether the app shows it, before and after a restart. If it doesn't, stop and ask. The command would then help
       only in the terminal, and the app has its own way to rename a session, which Claude can use when asked
 - [ ] Change the first invariant, on approval of these words: "Never write to `~/.claude/projects`, except that
@@ -113,8 +113,9 @@ headlines too, is an estimated $0.53.
 
 - 2026-12-29 — Stage 3's first step, so far: a title line was added to the transcript of one made-up session in the app
   (Claude Code 2.1.358), and everything before it was unchanged. The app, which keeps the title in a file of its own,
-  still showed the old title before a restart. Claude Code itself writes the title again at every turn. The check after a
-  restart is still to do.
+  still showed the old title before a restart, and after one. Claude Code itself writes the title again at every turn, so
+  a changed one might not last once the session is resumed; that wasn't tested. Work on the stage has stopped, as
+  planned, until the user decides whether to keep the command.
 - 2026-12-29 — Stage 1's checks, on `b270978`: `python3.15 -m unittest`, 129 tests passed; Ruff's check and format, clean.
 - 2026-12-29 — Stage 2's checks, on `4a87303`: `python3.15 -m unittest`, 133 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 15 faults put into the new code made a
