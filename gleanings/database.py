@@ -6,7 +6,9 @@ It is built from the archive alone. Delete it and the next harvest builds it aga
 sessions  one row for each session with a message: project (its folder's name), the directory and
           branch it was last in, title, when it started and ended (all times are UTC), and cost in
           US dollars. cost is empty when Claude Code recorded none, and too low when
-          cost_incomplete is 1, as then it knew no price for one of the models
+          cost_incomplete is 1, as then it knew no price for one of the models. described is when
+          the transcript that gave the project, directory, branch and title ended, and is empty if
+          the session's own transcript wasn't found
 messages  one row for each prompt, reply or other record, once, even if several transcripts hold it.
           text is empty where there was none to keep, as with tool output and thinking. agent is
           the subagent, if any. origin says where a user message came from: "human", "meta" (added
@@ -17,15 +19,15 @@ passages  the text of messages and the commands of calls together, searched thro
           SELECT p.* FROM passages_index JOIN passages p ON p.id = passages_index.rowid
           WHERE passages_index MATCH 'word'
 ancestors the sessions that a session was forked, resumed or otherwise made from. A fork's
-          transcript repeats messages and calls, which stay with the session they came from. Older
-          versions of Claude Code don't record this, and then the transcript that was changed
-          first has them
+          transcript repeats messages and calls, which stay with the session they came from. When
+          that isn't recorded, as in older versions of Claude Code and for some forks of forks,
+          they stay with whichever of the two was loaded first
 files     the copies that have been loaded
 """
 
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from itertools import count, repeat
@@ -36,7 +38,6 @@ from gleanings.archive import find_files
 from gleanings.copies import Damaged, is_set_aside_as_damaged, read_lines
 from gleanings.outcome import Outcome
 from gleanings.transcripts import (
-    Session,
     Transcript,
     is_transcript,
     own_session,
@@ -46,11 +47,12 @@ from gleanings.transcripts import (
 WORKERS = 6  # processes, as parsing holds the interpreter lock
 
 # Raise this when the tables, the parser or the masking change: the database is then rebuilt.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER, modified INTEGER);
 CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT, directory TEXT, branch TEXT, title TEXT,
-    started TEXT, ended TEXT, cost REAL, cost_incomplete INTEGER);
+    started TEXT, ended TEXT, cost REAL, cost_incomplete INTEGER,
+    described TEXT);
 CREATE TABLE ancestors (session TEXT, ancestor TEXT, PRIMARY KEY (session, ancestor));
 CREATE TABLE messages (id INTEGER PRIMARY KEY, uuid TEXT UNIQUE, session TEXT, agent TEXT,
     time TEXT, role TEXT, origin TEXT, text TEXT);
@@ -79,18 +81,21 @@ ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed),
         excluded.session, session)
 """
 # A session's cost is a running total, so the highest is taken for the latest. Nothing guarantees
-# that, but no transcript has been seen where it fell.
+# that, but no transcript has been seen where it fell. Its description comes from its own transcript,
+# and from the one that ended last if there are several, whichever is loaded first.
 ADD_SESSION = """
-INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     started = min(started, excluded.started), ended = max(ended, excluded.ended),
     cost = max(ifnull(cost, excluded.cost), ifnull(excluded.cost, cost)),
     cost_incomplete = max(ifnull(cost_incomplete, excluded.cost_incomplete),
-        ifnull(excluded.cost_incomplete, cost_incomplete))
-"""
-UPDATE_SESSION = f"""{ADD_SESSION},
-    project = excluded.project, directory = excluded.directory, branch = excluded.branch,
-    title = ifnull(excluded.title, title)
+        ifnull(excluded.cost_incomplete, cost_incomplete)),
+    project = iif(excluded.described >= ifnull(described, ''), excluded.project, project),
+    directory = iif(excluded.described >= ifnull(described, ''), excluded.directory, directory),
+    branch = iif(excluded.described >= ifnull(described, ''), excluded.branch, branch),
+    title = CASE WHEN excluded.described >= ifnull(described, '') THEN ifnull(excluded.title, title)
+        WHEN excluded.described IS NOT NULL THEN ifnull(title, excluded.title) ELSE title END,
+    described = max(ifnull(described, excluded.described), ifnull(excluded.described, described))
 """
 INDEX_PASSAGES = """
 INSERT INTO passages_index (rowid, text) SELECT id, text FROM passages WHERE id > ?
@@ -181,21 +186,18 @@ def add_records(database: sqlite3.Connection, transcript: Transcript, ids: Itera
     database.executemany(ADD_CALL, ((next(ids), *row) for row in transcript.calls))
 
 
-def add_sessions(database: sqlite3.Connection, found: Iterable[tuple[str | None, Session]]) -> None:
-    """Add sessions, each given with the one that its transcript is the main record of.
-
-    What a session's own transcript says wins, and the one that ended last wins among several.
-    """
-    own = [session for main, session in found if session.id == main]
-    others = [session for main, session in found if session.id != main]
-    database.executemany(UPDATE_SESSION, sorted(own, key=lambda session: session.ended))
-    database.executemany(ADD_SESSION, sorted(others, key=lambda session: session.ended))
+def add_sessions(database: sqlite3.Connection, transcript: Transcript, main: str | None) -> None:
+    """Add a transcript's sessions, given the one that it is the main record of."""
+    database.executemany(
+        ADD_SESSION,
+        ((*row, row.ended if row.id == main else None) for row in transcript.sessions),
+    )
 
 
 def load(archive: Path, database: sqlite3.Connection) -> Outcome:
     """Add what is new in the archive to the database: all of it, or nothing if this fails."""
     files, unread = find_new(archive, database)
-    problems, sessions = [], []
+    problems = []
     unfamiliar: Counter[str] = Counter()
     before = last_id(database)
     ids = count(before + 1)
@@ -206,10 +208,8 @@ def load(archive: Path, database: sqlite3.Connection) -> Outcome:
                 continue
             add_records(database, transcript, ids)
             database.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", file)
-            main = own_session(Path(file.name))
-            sessions += [(main, session) for session in transcript.sessions]
+            add_sessions(database, transcript, own_session(Path(file.name)))
             unfamiliar += transcript.unfamiliar
-        add_sessions(database, sessions)
         database.execute(INDEX_PASSAGES, [before])
     return Outcome(
         Counter({"loaded into the database": len(files) - len(problems)}),

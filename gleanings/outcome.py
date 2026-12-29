@@ -16,3 +16,8 @@ class Outcome:
             self.problems + other.problems,
             self.notes + other.notes,
         )
+
+
+def visible(text: str) -> str:
+    """Text without the control characters that a terminal would obey."""
+    return "".join(c if c.isprintable() else " " for c in text)

@@ -115,10 +115,18 @@ def own_session(name: Path) -> str | None:
 
 
 def clean(text: object) -> str | None:
-    """Text that is safe to store: masked, and valid as UTF-8. None if there isn't any."""
+    """Text that is safe to store: masked, and valid as UTF-8. None if there isn't any.
+
+    A command or a path in another form, such as a list, counts as none. The archive has it.
+    """
     if not text or not isinstance(text, str):
         return None
     return mask(text.encode(errors="replace").decode())
+
+
+def name_of(kind: object) -> str:
+    """A type to name in a report. It can be anything at all, and of any length."""
+    return f'"{kind:.60}"' if isinstance(kind, str) else f"<{type(kind).__name__}>"
 
 
 def optional(value: object) -> str | None:
@@ -180,7 +188,9 @@ def parse_message(record: Mapping[str, Any], source: Mapping[str, Any], content:
             for block in blocks
             if block["type"] == "tool_result"
         },
-        unfamiliar=tuple(f'block type "{b["type"]}"' for b in blocks if b["type"] not in known),
+        unfamiliar=tuple(
+            f"block type {name_of(b['type'])}" for b in blocks if b["type"] not in known
+        ),
     )
 
 
@@ -209,11 +219,13 @@ def parse_record(record: Mapping[str, Any]) -> Line:
         case "derived-from":
             session = required(record["sessionId"])
             sources = [a for a in record["sessions"] if a["type"] == "claude_code_session"]
-            return Line(ancestors=tuple((session, required(a["id"])) for a in sources))
+            names = [required(source["id"]) for source in sources]
+            # A session that was compacted lists itself.
+            return Line(ancestors=tuple((session, name) for name in names if name != session))
         case kind if kind in IGNORED_RECORDS:
             return Line()
         case kind:
-            return Line(unfamiliar=(f'record type "{kind}"',))
+            return Line(unfamiliar=(f"record type {name_of(kind)}",))
 
 
 def parse_line(line: bytes) -> Line:
@@ -225,7 +237,7 @@ def parse_line(line: bytes) -> Line:
         return parse_record(record)
     except AttributeError, KeyError, OverflowError, TypeError, ValueError:
         kind = record.get("type") if isinstance(record, dict) else None
-        return Line(unfamiliar=(f'record of type "{kind}" in an unfamiliar form',))
+        return Line(unfamiliar=(f"record of type {name_of(kind)} in an unfamiliar form",))
 
 
 def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:

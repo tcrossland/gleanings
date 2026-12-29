@@ -66,7 +66,7 @@ class DatabaseTest(Sandbox):
         times = "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:10.000Z"
         self.assertEqual(
             self.rows("SELECT * FROM sessions"),
-            [(OWN, "-made-up-project", "/made/up", "main", "Chosen", *times, 2.5, 0)],
+            [(OWN, "-made-up-project", "/made/up", "main", "Chosen", *times, 2.5, 0, times[1])],
         )
 
     def test_prompt_sent_while_claude_was_working_is_kept(self) -> None:
@@ -119,6 +119,7 @@ class DatabaseTest(Sandbox):
                 "sessions": [
                     {"type": "unknown", "via": "launch"},
                     {"type": "claude_code_session", "via": "fork", "id": OWN},
+                    {"type": "claude_code_session", "via": "compact", "id": fork},
                 ],
             },
             *(line | {"sessionId": fork} for line in shared),
@@ -134,6 +135,7 @@ class DatabaseTest(Sandbox):
             grown,
             [("after the fork", OWN), ("make", OWN), ("only in the fork", fork), ("shared", OWN)],
         )
+        self.assertEqual(self.rows("SELECT * FROM ancestors"), [(fork, OWN)])
         (self.home / "gleanings.db").unlink()
         self.harvest()
         self.assertEqual(self.rows(query), grown)
@@ -173,6 +175,34 @@ class DatabaseTest(Sandbox):
             self.rows("SELECT project, directory, title FROM sessions"), [("-new", "/new", "Kept")]
         )
 
+    def test_description_does_not_depend_on_which_part_was_loaded_last(self) -> None:
+        self.transcript(record("user", "aaa", "later", cwd="/new"), name=f"-new/{OWN}.jsonl")
+        self.harvest()
+        self.transcript(
+            record("user", "a", "earlier", cwd="/old"),
+            {"type": "custom-title", "customTitle": "Kept", "sessionId": OWN},
+            name=f"-old/{OWN}.jsonl",
+        )
+        self.transcript(  # it ends last of all, but isn't the session's own
+            record("user", "bbbbb", "text", agentId="z", cwd="/else"),
+            name=f"-new/{OWN}/subagents/agent-z.jsonl",
+        )
+        self.harvest()
+        query = "SELECT project, directory, title FROM sessions"
+        self.assertEqual(self.rows(query), [("-new", "/new", "Kept")])
+        (self.home / "gleanings.db").unlink()
+        self.harvest()
+        self.assertEqual(self.rows(query), [("-new", "/new", "Kept")])
+
+    def test_shared_record_of_unknown_origin_stays_where_it_was_found_first(self) -> None:
+        other = "00000000-0000-0000-0000-000000000000"
+        self.transcript(record("user", "a", "shared"))
+        self.transcript(
+            record("user", "a", "shared", sessionId=other), name=f"-made-up-project/{other}.jsonl"
+        )
+        self.harvest()
+        self.assertEqual(self.rows("SELECT session FROM messages"), [(OWN,)])
+
     def test_session_known_from_subagents_alone_spans_them_all(self) -> None:
         for agent, uuid in (("x", "a"), ("y", "bbbb"), ("z", "cc")):
             self.transcript(
@@ -181,8 +211,8 @@ class DatabaseTest(Sandbox):
             )
         self.harvest()
         self.assertEqual(
-            self.rows("SELECT started, ended FROM sessions"),
-            [("2026-01-01T00:00:01.000Z", "2026-01-01T00:00:04.000Z")],
+            self.rows("SELECT started, ended, cost, cost_incomplete, described FROM sessions"),
+            [("2026-01-01T00:00:01.000Z", "2026-01-01T00:00:04.000Z", None, None, None)],
         )
 
     def test_saved_tool_output_is_not_a_transcript(self) -> None:
@@ -270,7 +300,7 @@ class DatabaseTest(Sandbox):
             'block type "hologram", Claude Code 9.9.9: 1',
             'record type "invented", Claude Code 9.9.9: 2',
             'record of type "assistant" in an unfamiliar form, Claude Code 9.9.9: 1',
-            'record of type "None" in an unfamiliar form, Claude Code 9.9.9: 1',
+            "record of type <NoneType> in an unfamiliar form, Claude Code 9.9.9: 1",
             "line that isn't valid JSON, Claude Code 9.9.9: 1",
         ):
             self.assertIn(f"archived, but not in the database: {what}\n", err)
@@ -344,6 +374,7 @@ class DatabaseTest(Sandbox):
             ("postgres://someone:", "swordfish", "@host/db"),
             ("postgres://someone:", "sword&fish;1,'x", "@host/db"),
             ("postgres://someone:", ";swordfish", "@host/db"),
+            ("postgres://someone:", "p@ssw0rdlong", "@host/db"),
             ("PASSWORD=", "Zx9" * 6 + "@tail&part", " next"),
             ('curl -d "{\\"client_secret\\": \\"', "Zx9" * 6, '\\"}"'),
             ("Authorization: Bearer ", "Zx9" * 10, ""),
@@ -413,6 +444,31 @@ class DatabaseTest(Sandbox):
                 sorted(path.name for path in self.home.iterdir()),
                 [".lock", "archive", "gleanings.db"],
             )
+
+    def test_what_is_left_of_a_rebuild_is_replaced_or_reported(self) -> None:
+        self.transcript(record("user", "a", "text"))
+        self.home.mkdir()
+        left = self.home / "gleanings.db.new"
+        left.write_bytes(b"part of a database")
+        self.harvest()
+        self.assertFalse(left.exists())
+        self.assertEqual(self.rows("SELECT text FROM messages"), [("text",)])
+        (self.home / "gleanings.db").unlink()
+        left.mkdir()
+        code, out, err = self.run_command("harvest")
+        self.assertEqual((code, out), (1, "1 unchanged\n"))
+        self.assertIn("the database wasn't updated", err)
+
+    def test_type_of_any_kind_is_named_safely(self) -> None:
+        nested = b'{"type":' + b"[" * 100_000 + b"]" * 100_000 + b"}\n"
+        odd = [{"type": "\x1b[31mred" + "x" * 1000}, {"type": 7}]
+        self.write(SESSION, nested + b"".join(json.dumps(line).encode() + b"\n" for line in odd))
+        code, _, err = self.run_command("harvest")
+        self.assertEqual(code, 0)
+        self.assertIn('record type " [31mredxxx', err)
+        self.assertIn("record type <int>", err)
+        self.assertNotIn("\x1b", err)
+        self.assertLess(len(err), 1000)
 
     def test_unusable_database_does_not_stop_the_archive(self) -> None:
         self.home.mkdir()

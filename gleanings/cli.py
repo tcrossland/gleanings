@@ -18,7 +18,7 @@ from pathlib import Path
 
 import gleanings
 from gleanings import archive, database
-from gleanings.outcome import Outcome
+from gleanings.outcome import Outcome, visible
 from gleanings.search import Result, search
 
 SOURCE = "~/.claude/projects"
@@ -83,7 +83,7 @@ def or_nothing_found(outcome: Outcome, source: Path) -> Outcome:
 def report(outcome: Outcome) -> int:
     """Print an outcome, and return the exit code."""
     for line in outcome.problems + outcome.notes:
-        print(line, file=sys.stderr)
+        print(visible(line), file=sys.stderr)
     counts = [f"{number} {what}" for what, number in outcome.counts.items() if number]
     print(", ".join(counts) or "nothing done")
     return 1 if outcome.problems else 0

@@ -5,6 +5,8 @@ import sqlite3
 from datetime import date
 from typing import NamedTuple
 
+from gleanings.outcome import visible
+
 PAGE = 10  # sessions
 EXTRACT = 32  # words, or thereabouts
 
@@ -44,9 +46,8 @@ def as_query(text: str) -> str:
     return " OR ".join(f'"{word}"' for word in re.findall(r"\w+", text))
 
 
-def printable(text: str | None) -> str:
-    """Text on one line, without control characters that a terminal would obey."""
-    return " ".join("".join(c if c.isprintable() else " " for c in text or "").split())
+def one_line(text: str | None) -> str:
+    return " ".join(visible(text or "").split())
 
 
 def search(
@@ -66,5 +67,5 @@ def search(
         (extract,) = database.execute(
             QUOTE, {"query": query, "passage": passage, "length": EXTRACT}
         ).fetchone()
-        results.append(Result(session, started[:10], *map(printable, (title, directory, extract))))
+        results.append(Result(session, started[:10], *map(one_line, (title, directory, extract))))
     return results
