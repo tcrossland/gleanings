@@ -6,8 +6,8 @@ import io
 from gleanings.cli import main
 from tests.support import Sandbox, record
 
-FIRST, SECOND = (f"{n}-0000-0000-0000-000000000000" for n in ("abc10000", "abc20000"))
-MANY = tuple(f"d{n}000000-0000-0000-0000-000000000000" for n in range(7))
+FIRST, SECOND = (f"{n}-0000-0000-0000-000000000000" for n in ("abcde100", "abcde200"))
+MANY = tuple(f"dddd{n}000-0000-0000-0000-000000000000" for n in range(7))
 
 
 class IdsTest(Sandbox):
@@ -29,34 +29,45 @@ class IdsTest(Sandbox):
         return err.getvalue()
 
     def test_start_of_an_id_is_enough_to_show_a_session(self) -> None:
-        for start in ("abc1", FIRST[:-1], FIRST):
+        for start in ("abcde1", FIRST[:-1], FIRST):
             with self.subTest(start):
                 self.assertIn(f"about {FIRST}\n", self.run_command("show", start)[1])
 
     def test_start_of_an_id_is_enough_to_summarise_a_session(self) -> None:
-        self.assertIn("text of 1 session(s)", self.run_command("summarise", "abc1")[1])
-        self.assertIn("text of 2 session(s)", self.run_command("summarise", "abc1", SECOND)[1])
-        self.assertIn("text of 1 session(s)", self.run_command("summarise", "abc1", FIRST)[1])
+        self.assertIn("text of 1 session(s)", self.run_command("summarise", "abcde1")[1])
+        self.assertIn("text of 2 session(s)", self.run_command("summarise", "abcde1", SECOND)[1])
+        self.assertIn("text of 1 session(s)", self.run_command("summarise", "abcde1", FIRST)[1])
 
     def test_start_that_fits_several_is_refused(self) -> None:
         for command in ("show", "summarise"):
             with self.subTest(command):
-                error = self.refused(command, "abc")
+                error = self.refused(command, "abcd")
                 self.assertIn(
-                    f"abc fits 2 sessions, so give more of the id: {FIRST}, {SECOND}\n", error
+                    f"abcd fits 2 sessions, so give more of the id: {FIRST}, {SECOND}\n", error
                 )
 
     def test_only_some_are_named_when_many_fit(self) -> None:
         self.assertIn(
-            f"d fits 7 sessions, so give more of the id: {MANY[0]}", self.refused("show", "d")
+            f"dddd fits 7 sessions, so give more of the id: {MANY[0]}", self.refused("show", "dddd")
         )
-        self.assertIn(f"{MANY[4]} and 2 more\n", self.refused("show", "d"))
+        self.assertIn(f"{MANY[4]} and 2 more\n", self.refused("show", "dddd"))
 
     def test_start_that_fits_none_is_refused(self) -> None:
-        for start in ("abc3", "bc1", "ABC1", "abc_", "abc%", "*", "", f"{FIRST}0"):
+        for start in ("abcde3", "bcde1", "ABCDE1", "abcd_", "abcd%", "****", f"{FIRST}0"):
             for command in ("show", "summarise"):
                 with self.subTest((command, start)):
                     self.assertIn("no such session", self.refused(command, start))
+
+    def test_very_short_start_is_refused_even_if_only_one_fits(self) -> None:
+        self.add("e1000000-0000-0000-0000-000000000000")
+        self.add("f1")  # a whole id
+        self.harvest()
+        for start in ("e10", "e", ""):
+            for command in ("show", "summarise"):
+                with self.subTest((command, start)):
+                    self.assertIn("at least the first 4 characters", self.refused(command, start))
+        self.assertIn("e1000000-", self.run_command("show", "e100")[1])
+        self.assertIn("about f1\n", self.run_command("show", "f1")[1])
 
     def test_whole_id_is_taken_even_if_another_starts_with_it(self) -> None:
         self.add(f"{FIRST}-more")

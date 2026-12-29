@@ -218,9 +218,26 @@ class ListingTest(Sandbox):
         with mock.patch.dict(os.environ, COLUMNS="50"):
             line, *_ = self.listed("--short").splitlines()
             self.assertEqual(line, "2026-01-01  30000000  zoo  Count Count Count Coun…")
-        with mock.patch.dict(os.environ, COLUMNS="0"):
+        elsewhere = mock.patch("os.get_terminal_size", side_effect=OSError)
+        with elsewhere, mock.patch.dict(os.environ, COLUMNS="0"):
             line, *_ = self.listed("--short").splitlines()
             self.assertTrue(line.endswith("Count " * 39 + "Count"))
+
+    def test_short_allows_for_characters_that_take_two_columns(self) -> None:
+        self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="海" * 40)
+        other = self.session(SECOND, "2026-01-02", "/made/動物園", project="-made----")
+        self.summary(SECOND, other, headline="Count")
+        self.harvest()
+        with mock.patch.dict(os.environ, COLUMNS="50"):
+            wide, other, *_ = self.listed("--short").splitlines()
+        # 30 columns before the name, 9 characters of two columns each, and one for the "…"
+        self.assertEqual(wide, f"2026-01-01  30000000  zoo     {'海' * 9}…")
+        self.assertEqual(other, "2026-01-02  20000000  動物園  Count")
+
+    def test_short_prints_no_control_characters(self) -> None:
+        self.session("\x1b[31m-made-up", "2026-01-01")
+        self.harvest()
+        self.assertNotIn("\x1b", self.listed("--short"))
 
     def test_short_shows_enough_of_each_id_to_tell_it_from_all_others(self) -> None:
         close = f"{FIRST[:-1]}1"

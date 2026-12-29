@@ -1,11 +1,11 @@
 """Sessions' ids, which can be given by their first few characters."""
 
-import os
 import sqlite3
 from collections.abc import Iterable
 from itertools import pairwise
 
-SHORTEST = 8  # characters, which is as far as an id's first dash
+FEWEST = 4  # characters, so that a slip seldom picks out another session
+SHOWN = 8  # characters, which is as far as an id's first dash
 STARTING = "SELECT id FROM sessions WHERE substr(id, 1, length(:start)) = :start ORDER BY id"
 
 
@@ -17,7 +17,13 @@ def starting(database: sqlite3.Connection, start: str) -> tuple[str, ...]:
     return (start,) if start in found else found
 
 
+def shared(one: str, other: str) -> int:
+    """How many characters two ids both start with."""
+    pairs = enumerate(zip(one, other, strict=False))
+    return next((at for at, (a, b) in pairs if a != b), min(len(one), len(other)))
+
+
 def enough(ids: Iterable[str]) -> int:
-    """How many characters tell every one of some ids from the others, and no fewer than SHORTEST."""
-    shared = (len(os.path.commonprefix(pair)) for pair in pairwise(sorted(set(ids))))
-    return max(SHORTEST, 1 + max(shared, default=0))
+    """How many characters tell every one of some ids from the others, and no fewer than SHOWN."""
+    most = max((shared(*pair) for pair in pairwise(sorted(set(ids)))), default=0)
+    return max(SHOWN, 1 + most)

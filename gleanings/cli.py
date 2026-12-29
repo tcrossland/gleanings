@@ -5,7 +5,7 @@ harvest   copy new and changed transcripts, compressed, into an archive, and loa
 check     compare every transcript with its copy, byte by byte
 search    find sessions by the words in their prompts, replies, commands and summaries
 summarise write a summary of a session with a Claude model, which costs money
-list      list the summaries that sessions already have, by project
+list      list sessions' summaries by project, or every session on one line each
 show      print one session in full, and the command that resumes it
 """
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import gleanings
 from gleanings import archive, claude, database
-from gleanings.ids import starting
+from gleanings.ids import FEWEST, starting
 from gleanings.listing import describe_all, describe_briefly, list_summaries
 from gleanings.outcome import Outcome, dollars, shorten, visible
 from gleanings.search import Result, names, one_line, search
@@ -189,10 +189,14 @@ def proposal(
 def whole_id(opened: sqlite3.Connection, given: str) -> str:
     """The id that a session was given by the start of. One that fits none is left as it is."""
     found = starting(opened, given)
+    if given not in found and len(given) < FEWEST:
+        raise Refused(f"give at least the first {FEWEST} characters of an id, not '{given}'")
     if len(found) > 1:
         more = f" and {len(found) - NAMED} more" if len(found) > NAMED else ""
         fitting = f"{', '.join(found[:NAMED])}{more}"
-        raise Refused(f"{given} fits {len(found)} sessions, so give more of the id: {fitting}")
+        raise Refused(
+            visible(f"{given} fits {len(found)} sessions, so give more of the id: {fitting}")
+        )
     return found[0] if found else given
 
 
@@ -355,7 +359,9 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         default=DEFAULT,
         help="default: %(default)s",
     )
-    lister = add("list", run_list, "list the summaries that sessions already have, by project")
+    lister = add(
+        "list", run_list, "list sessions' summaries by project, or every session on one line each"
+    )
     length = lister.add_mutually_exclusive_group()
     length.add_argument(
         "--short", action="store_true", help="one line for each session, with a summary or without"

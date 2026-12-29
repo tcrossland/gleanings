@@ -3,13 +3,15 @@
 import re
 import sqlite3
 import textwrap
+import unicodedata
 from collections import Counter
 from datetime import date
+from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from gleanings.ids import enough
-from gleanings.outcome import shorten
+from gleanings.outcome import shorten, visible
 from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
@@ -28,7 +30,7 @@ WHERE {CHOSEN} ORDER BY s.ended, s.id
 
 DIRECTORIES = "SELECT DISTINCT project, ifnull(directory, '') FROM sessions"
 EVERY = "SELECT id FROM sessions"
-LABEL = 24  # columns, for a project in the short format
+LABEL = 24  # characters, for a project in the short format
 
 
 class Entry(NamedTuple):
@@ -213,8 +215,17 @@ def label(project: str) -> str:
     return name if len(name) <= LABEL else f"…{name[1 - LABEL :]}"
 
 
+def columns(text: str) -> int:
+    """How many columns some text takes up, as characters such as Japanese ones take two."""
+    return sum(2 if unicodedata.east_asian_width(char) in ("W", "F") else 1 for char in text)
+
+
 def cut(line: str, width: int) -> str:
-    return line if len(line) <= width else f"{line[: width - 1].rstrip()}…"
+    if columns(line) <= width:
+        return line
+    ends = accumulate(map(columns, line))
+    kept = "".join(char for char, end in zip(line, ends, strict=True) if end < width)
+    return f"{kept.rstrip()}…"
 
 
 def describe_briefly(listing: Listing, width: int | None) -> str:
@@ -237,9 +248,10 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
         for one in (*listing.missing, *listing.empty)
     )
     lines = sorted((*summarised, *others))
-    widest = max((len(line.project) for line in lines), default=0)
+    widest = max((columns(line.project) for line in lines), default=0)
     printed = [
-        f"{line.ended[:10]}  {line.session[: listing.enough]}  {line.project:{widest}}  {line.name}"
+        f"{line.ended[:10]}  {visible(line.session[: listing.enough])}  "
+        f"{line.project}{' ' * (widest - columns(line.project))}  {line.name}"
         for line in lines
     ]
     fitted = "\n".join(cut(line, width) if width else line for line in printed)

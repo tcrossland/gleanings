@@ -75,7 +75,7 @@ gleanings summarise --project zoo --since 2026-01-01
 
 says how many sessions match and roughly what summarising them would cost, and sends nothing. Add `--yes` to go ahead.
 You can give session ids, as `search` prints them, instead of `--project` and `--since` or with them. The first few
-characters of an id are enough, here and for `show`, if they fit only one session.
+characters of an id, four or more, are enough here and for `show` if they fit only one session.
 
 **This sends text to Anthropic.** It is the only command that uses the network. It runs `claude`, so you need Claude Code
 installed and signed in, and the cost goes wherever your use of Claude Code does. What it sends is the session's prompts
