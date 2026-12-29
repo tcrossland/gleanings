@@ -26,6 +26,8 @@ each still applies before citing it.
 - **Asking the stream itself** (2026-12-29, range 22f95f6..5b6a400). `cli.own_style` calls
   `sys.stdout.isatty()`, but Python sets `sys.stdout` to None when a command starts with it closed
   (`>&-`). `print` puts up with that and the method call doesn't. Try new uses of a stream that way.
+  In the `rm` review (2026-12-29, 6d405e8..1b5a01f) `input` in `cli.agreed` did the same with stdin or stdout
+  closed: a RuntimeError, though nothing was deleted.
 - **Marks put into text and taken out again** (same review). `search.as_parts` drops U+0002 and U+0003
   that were in a transcript, where `one_line` made them spaces, so "one, mark, two" joins up. Compare
   output with the code before the change, on text that holds the marks; the test there compares with
