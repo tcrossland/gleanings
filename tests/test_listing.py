@@ -9,7 +9,7 @@ from unittest import mock
 
 from gleanings.listing import home_project
 from gleanings.summaries import Summary, fingerprint, store
-from tests.support import Sandbox, record, snapshot
+from tests.support import SESSION, Sandbox, record, snapshot
 
 FIRST, SECOND, THIRD = (f"{n}0000000-0000-0000-0000-000000000000" for n in (3, 2, 1))
 
@@ -264,6 +264,26 @@ class ListingTest(Sandbox):
         stray = "1 more is for sessions not in the database."
         self.assertIn(stray, self.listed())
         self.assertNotIn(stray, self.listed("--project", "zoo"))
+
+    def test_only_summaries_of_sessions_not_in_the_database(self) -> None:
+        (self.source / SESSION).unlink()
+        self.summary(FIRST, "-made-zoo")
+        self.run_command("harvest")
+        self.assertEqual(
+            self.run_command("list"),
+            (1, "0 summaries. 1 more is for sessions not in the database.\n", ""),
+        )
+
+    def test_anything_unread_is_reported_when_all_is_asked_for(self) -> None:
+        project = self.both(FIRST, "2026-01-01").parent.name
+        damaged = self.summary(SECOND, project)
+        self.harvest()
+        damaged.write_text("{")
+        code, out, err = self.run_command("list")
+        self.assertEqual(code, 1)
+        self.assertIn(f"summary not loaded: {project}/{SECOND}", err)
+        self.assertIn("1 summary. Every matching session has one.", out)
+        self.listed("--project", "zoo")  # which reports nothing
 
     def test_reader_that_stops_early_is_not_an_error(self) -> None:
         project = self.session(FIRST, "2026-01-01")

@@ -47,7 +47,7 @@ class Listing(NamedTuple):
     missing: int  # sessions that could have a summary, and don't
     empty: int  # sessions where nothing was said
     strays: int  # summaries of sessions that the database lacks, if every session was asked for
-    unread: tuple[str, ...]  # a line for each missing only because its summary can't be read
+    unread: tuple[str, ...]  # a line for each thing unread that could hold a summary asked for
 
 
 def as_name(folder: str) -> str:
@@ -108,10 +108,10 @@ def list_summaries(
     folders = find_folders(database)
     projects = [Project(folders.get(key, key), tuple(listed)) for key, listed in entries.items()]
     projects.sort(key=lambda one: one.entries[-1].ended)
-    strays = 0
+    strays, unread = 0, reasons(set(missing), problems)
     if chosen == parameters():  # as there is no telling whether a stray matches anything narrower
         strays = len(summaries.keys() - {id_ for (id_,) in database.execute(EVERY)})
-    unread = reasons(set(missing), problems)
+        unread = tuple(one.line for one in problems)
     return Listing(tuple(projects), len(missing), empty, strays, unread)
 
 
@@ -171,7 +171,7 @@ def totals(listing: Listing) -> str:
         parts.append(
             f"{counted(listing.empty, 'matching session', 'matching sessions')} had nothing to summarise."
         )
-    if not (listing.missing or listing.empty):
+    if number and not (listing.missing or listing.empty):
         parts.append("Every matching session has one.")
     if listing.strays:
         parts.append(
