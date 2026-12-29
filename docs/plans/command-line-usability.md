@@ -1,6 +1,6 @@
 # Plan: command-line usability, for 0.2.0   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 4, built; the look is still to be accepted
+**Status:** in progress — Stage 4 of 4, not started
 
 ## Goal
 
@@ -96,7 +96,7 @@ Model: Sonnet 5.6. One parser and one existing condition, both easy to test. A j
 - Acceptance: for the same `--project`, `--since` and `--until`, `search`, `summarise` and `list` choose from the same
   sessions, and every date printed falls inside the range asked for.
 
-## Stage 3 — Highlighting   [current]
+## Stage 3 — Highlighting   [done 2026-12-29]
 
 Model: Opus 5.6. The look is a visual judgement, and there are many places where an escape code could go wrong. A
 judgement, not a measured run.
@@ -109,11 +109,11 @@ judgement, not a measured run.
       escape codes and the marks themselves; lines cut and wrapped at the same places with and without styles
 - [x] Choose the colour by looking at it on a light and a dark background
 - [x] Update the README and the changelog
-- [ ] Show the user the look, and have it accepted
+- [x] Show the user the look, and have it accepted
 - Acceptance: on the real database, output that is piped is the same as before the stage; styled output with its codes
   removed is the same as plain; the user accepts the look.
 
-## Stage 4 — `status`   [not started]
+## Stage 4 — `status`   [current]
 
 Model: Opus 5.6. The code is small, but a wrong "nothing is waiting" could lose a transcript. A judgement, not a measured
 run.
