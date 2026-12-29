@@ -11,14 +11,9 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- (none — no active plan)
+- [ ] 0.3.0: `rm`, `digest` and `--json`: [the plan](plans/0.3.0.md)
 
 ## Next
-
-### 0.3.0
-- [ ] `rm`: delete a session from the archive, only on request. `gleanings rm 11111111` takes a session's id, or the start of one that fits a single session, including one with no messages. It lists the files that would go, with their size, and deletes nothing until the user confirms. That covers the transcript, subagents, tool output, older copies and the summary. It then rebuilds the database, so that a fork keeps the messages it shares. The id goes in a file beside the archive, which `harvest`, `status` and `check` respect, so the session isn't copied back. It says when Claude Code still has the transcript, and when a fork holds some of the same text. Never part of `harvest`. To settle: how to undo a removal, and how a script confirms — feat — value: M, effort: M — why now: it is the only way to take a private session out of the archive, and a few long sessions take up about half of the space
-- [ ] `digest`: one short account of a week, or of any dates given, saying what was done in each project and what was left open — feat — value: M, effort: M — why now: nearly every session now has a summary, so it can be written from those, without sending any transcripts again. Without `--yes` it only gives the cost. It would also use the network, which only `summarise` may do, so that invariant has to be changed on purpose first, or the digest made part of `summarise`. It says how many sessions in the period have no summary, or one that is out of date. A summary covers a whole session, and many run past midnight, so a week suits it better than a day. Decide whether digests are saved, and whether to offer a day at all. See first how much of the need `ls` meets
-- [ ] `--json` output for `search` and `ls` — feat — value: L, effort: L — why now: scripts could use it, and an API or GUI would build on it
 
 ## Later / maybe
 - [ ] Use a session's own closing note where it has one: have `summarise` prefer the name and the open items that Claude gave when the session was wrapped up, unless something later changes them — feat — value: M, effort: L — why now: not yet. On 2026-12-29, only two sessions from real work had a closing note with the fixed `Name:`, `Landed:` and `Left open:` lines that Minnel's `/wrap` now ends with. Older notes seldom list what is open, and most were followed by more work. Look again once there are about 20 of the new kind. Try it on a few sessions first, which needs approval of the cost
