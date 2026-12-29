@@ -1,6 +1,7 @@
 """Asking a Claude model one question through the `claude` command, and what that costs.
 
-This is the only part of gleanings that uses the network.
+This is the only part of gleanings that uses the network. It also asks the command which sessions
+are running, which sends nothing.
 """
 
 import json
@@ -12,6 +13,7 @@ from typing import Any, NamedTuple
 
 COMMAND = "claude"
 TIMEOUT = 900  # seconds
+SOON = 30  # seconds, for an answer that doesn't need a model
 
 
 class Rates(NamedTuple):
@@ -85,6 +87,34 @@ def understand(output: str, errors: str) -> Reply:
         return Reply(answer, "", cost)
     except ValueError, AttributeError:
         return Reply(None, errors.strip() or "claude's output wasn't understood", None)
+
+
+class Unanswered(Exception):
+    """The claude command didn't say which sessions are running, and why."""
+
+
+def running() -> frozenset[str]:
+    """The ids of the sessions that have a process, in a terminal or in the desktop app."""
+    with tempfile.TemporaryDirectory(prefix="gleanings-") as folder:  # which has no settings
+        try:
+            done = subprocess.run(
+                [COMMAND, "agents", "--json"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                cwd=folder,
+                timeout=SOON,
+                check=True,
+            )
+            ids = [one["sessionId"] for one in json.loads(done.stdout)]
+        except subprocess.SubprocessError as error:
+            raise Unanswered(f"{COMMAND} agents failed: {error}") from error
+        except OSError as error:
+            raise Unanswered(f"can't run {COMMAND}: {error.strerror}") from error
+        except (LookupError, TypeError, ValueError) as error:
+            raise Unanswered(f"the answer of {COMMAND} agents wasn't understood") from error
+    if not all(isinstance(id_, str) for id_ in ids):
+        raise Unanswered(f"the answer of {COMMAND} agents wasn't understood")
+    return frozenset(ids)
 
 
 def ask(model: str, instructions: str, text: str) -> Reply:

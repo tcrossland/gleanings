@@ -17,6 +17,12 @@ def starting(database: sqlite3.Connection, start: str) -> tuple[str, ...]:
     return (start,) if start in found else found
 
 
+def fitting(ids: Iterable[str], start: str) -> tuple[str, ...]:
+    """As starting, but out of some ids."""
+    found = tuple(sorted(id_ for id_ in ids if id_.startswith(start))) if start else ()
+    return (start,) if start in found else found
+
+
 def shared(one: str, other: str) -> int:
     """How many characters two ids both start with."""
     pairs = enumerate(zip(one, other, strict=False))

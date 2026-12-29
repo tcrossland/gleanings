@@ -1,0 +1,455 @@
+"""Deleting a session with rm, and all that it must leave alone. A stand-in plays claude."""
+
+import fcntl
+import io
+import json
+import os
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+from unittest import mock
+
+from gleanings import claude, database, removing
+from gleanings.summaries import Summary, store
+from tests.support import OWN, SESSION, Sandbox, record, snapshot
+
+OTHER = "22222222-2222-2222-2222-222222222222"
+PROJECT = SESSION.partition("/")[0]
+STAND_IN = """#!{python}
+import pathlib, sys
+if sys.argv[1:] != ["agents", "--json"]:
+    sys.exit("not understood")
+print((pathlib.Path(__file__).parent / "running.json").read_text())
+"""
+
+
+class RemovingTest(Sandbox):
+    def setUp(self) -> None:
+        super().setUp()
+        self.tools = self.root / "tools"
+        self.tools.mkdir()
+        self.stand_in = self.tools / "claude"
+        self.stand_in.write_text(STAND_IN.format(python=sys.executable))
+        self.stand_in.chmod(0o755)
+        change = mock.patch.dict(os.environ, PATH=str(self.tools))
+        change.start()
+        self.addCleanup(change.stop)
+        self.running(OTHER)
+        self.history = self.root / "file-history"
+        self.session(OWN)
+        self.session(OTHER)
+        self.harvest()
+
+    def running(self, *ids: str) -> None:
+        self.says(json.dumps([{"sessionId": id_, "status": "idle"} for id_ in ids]))
+
+    def says(self, answer: str) -> None:
+        (self.tools / "running.json").write_text(answer)
+
+    def session(self, id_: str, project: str = PROJECT) -> None:
+        """Add a session with one of everything that Claude Code keeps for it."""
+        said = record("user", f"message-{id_}", f"walrus of {id_}", sessionId=id_)
+        self.transcript(said, name=f"{project}/{id_}.jsonl")
+        aside = record("assistant", f"aside-{id_}", "aside", sessionId=id_, agentId="helper")
+        self.transcript(aside, name=f"{project}/{id_}/subagents/agent-a.jsonl")
+        self.write(f"{project}/{id_}/tool-results/b.txt", b"output")
+        self.write(f"{project}/{id_}.desktop-released.json", b"{}")
+        kept = self.history / id_ / "0123@v1"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text("an old file")
+
+    def summary(self, id_: str = OWN, **others: object) -> Path:
+        path = self.archive / PROJECT / f"{id_}.summary.json"
+        fields = {"session": id_, "created": "2026-03-01T00:00:00Z", "model": "made-up"}
+        texts = {"source": "", "goal": "Count.", "outcome": "Forty.", "headline": "Count them"}
+        store(path, Summary(**fields | texts | {"decisions": (), "undone": ()} | others))
+        return path
+
+    def rm(self, *arguments: str) -> tuple[int, str, str]:
+        return self.run_command("rm", *arguments)
+
+    def removed(self, *arguments: str) -> str:
+        code, out, err = self.rm(*arguments, "--yes")
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def removed_without_a_database(self, *arguments: str) -> None:
+        code, _, err = self.rm(*arguments, "--yes")
+        self.assertEqual(code, 0)
+        self.assertRegex(err, r"\Athe database can't say more about them: no database at .*\n\Z")
+
+    def rows(self, query: str) -> list[tuple]:
+        with closing(sqlite3.connect(self.home / "gleanings.db")) as opened:
+            return opened.execute(query).fetchall()
+
+    def files(self) -> dict[str, tuple[int, int, str]]:
+        """All files in all three places, but for what rm makes again and the lock."""
+        ours = ("home/gleanings.db", "home/.lock")
+        return {
+            name: state
+            for name, state in snapshot(self.root).items()
+            if (self.root / name).is_file() and name not in ours
+        }
+
+    def test_without_yes_it_only_lists(self) -> None:
+        self.summary()
+        self.harvest()
+        before = snapshot(self.root)
+        code, out, err = self.rm(OWN[:4])
+        self.assertEqual((code, err), (0, ""))
+        for expected in (
+            f"\n\n2026-01-01  Count them\n    {OWN}\n    {self.history}: 1 file, 11 B\n",
+            f"    {self.source / PROJECT}: 4 files, ",
+            f"    {self.archive / PROJECT}: 5 files, ",
+            f"    prompts typed in a terminal, in {self.root / 'history.jsonl'}\n",
+            "\nNothing has been deleted. Add --yes to go ahead",
+        ):
+            with self.subTest(expected):
+                self.assertIn(expected, out)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_only_what_is_named_after_the_session_goes(self) -> None:
+        self.session(OWN, "-moved")
+        self.write(f"{PROJECT}/{OWN}-more.jsonl", b"{}\n")
+        self.write(f"{PROJECT}/x{OWN}.jsonl", b"{}\n")
+        self.write(f"{PROJECT}/memory/{OWN}.md", b"a note that names it")
+        self.write(f"{OWN}.jsonl", b"{}\n")  # directly under the folder, which harvest allows
+        self.harvest()
+        kept = {name: state for name, state in self.files().items() if OWN not in name}
+        kept |= {
+            name: state
+            for name, state in self.files().items()
+            if any(part in name for part in (f"{OWN}-more", f"x{OWN}", "memory"))
+        }
+        self.summary()
+        folder = self.archive / PROJECT
+        for name in (
+            f"{OWN}.jsonl.20260101T000000.zst",
+            f"{OWN}.jsonl.damaged-20260101T000000.zst",
+            f".{OWN}.jsonl.zst.tmp",  # left when a harvest was killed
+        ):
+            (folder / name).write_bytes(b"old")
+        out = self.removed(OWN)
+        self.assertEqual(self.files(), kept)
+        self.assertRegex(out, r"\n\d+ files deleted, \d+ loaded into the database\n$")
+        self.assertFalse(list(self.root.rglob(f"*{OWN}")))  # nor any folder
+
+    def test_it_stays_gone(self) -> None:
+        self.assertIn(OWN, self.run_command("search", "walrus")[1])
+        self.removed(OWN)
+        for _ in range(2):
+            found = self.run_command("search", "walrus")[1]
+            self.assertNotIn(OWN, found)
+            self.assertIn(OTHER, found)
+            self.assertNotIn(OWN.encode(), (self.home / "gleanings.db").read_bytes())
+            self.harvest()
+        self.assertEqual(self.run_command("check")[0], 0)
+        self.assertIn("no files of such a session", self.refused("rm", OWN, "--yes"))
+
+    def test_fork_keeps_what_it_shared(self) -> None:
+        shared = record("user", "a", "shared")
+        self.transcript(shared)
+        self.harvest()
+        made_from = [{"type": "claude_code_session", "via": "fork", "id": OWN}]
+        self.transcript(
+            {"type": "derived-from", "sessionId": OTHER, "sessions": made_from},
+            shared | {"sessionId": OTHER},
+            name=f"{PROJECT}/{OTHER}.jsonl",
+        )
+        self.harvest()
+        query = "SELECT session FROM messages WHERE text = 'shared'"
+        self.assertEqual(self.rows(query), [(OWN,)])
+        for one, related in ((OWN, OTHER), (OTHER, OWN)):
+            self.assertIn(f"shares with these stays in them: {related}\n", self.rm(one)[1])
+        self.assertNotIn("shares with", self.rm(OWN, OTHER)[1])
+        self.removed(OWN)
+        self.assertEqual(self.rows(query), [(OTHER,)])
+
+    def test_sessions_that_are_only_in_one_place(self) -> None:
+        unharvested, expired, left = (OWN.replace("1", n) for n in "345")
+        self.session(expired)
+        self.harvest()
+        for name in (f"{expired}.jsonl", f"{expired}.desktop-released.json"):
+            (self.source / PROJECT / name).unlink()
+        self.session(unharvested)
+        (self.history / left).mkdir()
+        for id_ in (unharvested, expired, left):
+            with self.subTest(id_):
+                self.removed(id_[:8])
+                self.assertFalse(list(self.root.rglob(f"*{id_}*")))
+
+    def test_without_an_archive_none_is_made(self) -> None:
+        self.home = self.root / "another"
+        self.removed_without_a_database(OWN)
+        self.assertEqual([path.name for path in self.home.iterdir()], [".lock"])
+
+    def test_database_that_cannot_be_read_does_not_stop_it(self) -> None:
+        (self.home / "gleanings.db").write_bytes(b"not a database" * 100)
+        code, _, err = self.rm(OWN, "--yes")
+        self.assertEqual(code, 0)
+        self.assertIn("the database can't say more about them", err)
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [(OTHER,)])
+
+    def test_cut_off_at_any_step_it_can_be_run_again(self) -> None:
+        delete, steps = removing.delete, 0
+        with mock.patch("gleanings.removing.delete", side_effect=delete) as counted:
+            self.removed(OWN)
+            steps = counted.call_count
+        self.assertGreater(steps, 6)
+        for last in range(steps):
+            self.session(OWN)
+            self.harvest()
+            effects = [mock.DEFAULT] * last + [KeyboardInterrupt]
+            cut = mock.patch("gleanings.removing.delete", side_effect=effects, wraps=delete)
+            with self.subTest(last), cut, self.assertRaises(KeyboardInterrupt):
+                self.rm(OWN, "--yes")
+            with self.subTest(last):
+                self.assertFalse((self.home / "gleanings.db").exists())
+                self.removed_without_a_database(OWN)
+                self.assertFalse(list(self.root.rglob(f"*{OWN}*")))
+        self.session(OWN)
+        self.harvest()
+        cut = mock.patch("gleanings.database.rebuild", side_effect=KeyboardInterrupt)
+        with cut, self.assertRaises(KeyboardInterrupt):
+            self.rm(OWN, "--yes")
+        self.harvest()
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [(OTHER,)])
+
+    def test_transcript_goes_last_of_claude_codes_files_and_copies_after_it(self) -> None:
+        self.session(OWN, "-moved")
+        with mock.patch("gleanings.removing.delete", wraps=removing.delete) as deleted:
+            self.removed(OWN)
+        order = [call.args[0] for call in deleted.call_args_list]
+        kinds = [
+            "history"
+            if self.history in path.parents
+            else "copy"
+            if self.archive in path.parents
+            else "transcript"
+            if path.suffix == ".jsonl"
+            else "beside"
+            for path in order
+        ]
+        self.assertEqual(kinds[:7], ["history", *["beside"] * 4, *["transcript"] * 2])
+        self.assertEqual(set(kinds[7:]), {"copy"})
+
+    def test_archive_is_left_when_claude_codes_files_cannot_be_deleted(self) -> None:
+        before = {name for name in self.files() if name.startswith("home/")}
+        closed = self.source / PROJECT
+        closed.chmod(0o500)
+        self.addCleanup(closed.chmod, 0o700)
+        code, _, err = self.rm(OWN, "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("not everything was deleted: ", err)
+        self.assertIn("Permission denied", err)
+        self.assertEqual({name for name in self.files() if name.startswith("home/")}, before)
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(2,)])
+        closed.chmod(0o700)
+        self.removed(OWN)
+
+    def test_nothing_goes_if_the_database_cannot(self) -> None:
+        before = self.files()
+        self.home.chmod(0o500)
+        self.addCleanup(self.home.chmod, 0o700)
+        code, _, err = self.rm(OWN, "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing was deleted", err)
+        self.assertEqual(self.files(), before)
+
+    def test_leftovers_of_the_database_go_too(self) -> None:
+        names = [f"gleanings.db{end}" for end in ("-journal", ".new", ".new-journal")]
+        for name in names:
+            (self.home / name).write_text("walrus")
+        database.discard(self.home / "gleanings.db")
+        self.assertEqual({path.name for path in self.home.glob("gleanings.db*")}, set())
+
+    def answering(self, answers: str, *arguments: str) -> tuple[int, str]:
+        with mock.patch("sys.stdin", io.StringIO(answers)):
+            code, out, err = self.rm("-i", *arguments)
+        self.assertEqual(err, "")
+        return code, out
+
+    def test_several_at_once(self) -> None:
+        self.running()
+        third = OWN.replace("1", "3")
+        self.session(third)
+        self.harvest()
+        out = self.rm(OTHER[:4], OWN, OTHER)[1]
+        self.assertLess(out.index(f"    {OTHER}\n"), out.index(f"    {OWN}\n"))
+        self.assertEqual(out.count(f"    {OTHER}\n"), 1)
+        self.assertRegex(out, r"\n2 sessions: 18 files, ")
+        with mock.patch("gleanings.database.rebuild", wraps=database.rebuild) as rebuilt:
+            self.removed(OTHER[:4], OWN)
+        self.assertEqual(rebuilt.call_count, 1)
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [(third,)])
+
+    def test_nothing_goes_if_any_id_is_wrong(self) -> None:
+        self.running()
+        self.assert_refused("no files of such a session: 3333, 4444", OWN, "3333", OTHER, "4444")
+
+    def test_f_is_short_for_yes(self) -> None:
+        self.assertEqual(self.rm("-f", OWN)[0], 0)
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [(OTHER,)])
+        self.running(OTHER)
+        self.assertIn("in use", self.refused("rm", "-f", OTHER))
+        for both in (("-i", "-f"), ("-i", "--yes"), ("-if",)):
+            self.assertIn("not allowed with", self.refused("rm", OTHER, *both))
+
+    def test_asking_about_each(self) -> None:
+        self.running()
+        before = snapshot(self.source), snapshot(self.archive), snapshot(self.history)
+        for answers in ("n\nno\n", "\n\n", "", "yep\n"):
+            with self.subTest(answers):
+                code, out = self.answering(answers, OWN, OTHER)
+                self.assertEqual(code, 0)
+                self.assertTrue(out.endswith("Nothing has been deleted.\n"))
+        self.assertEqual(
+            (snapshot(self.source), snapshot(self.archive), snapshot(self.history)), before
+        )
+        self.assertEqual(self.answering("n\n", OWN, OWN[:4])[1].count("[y/N]"), 1)
+        code, out = self.answering("n\nY\n", OWN, OTHER)
+        self.assertEqual(code, 0)
+        self.assertLess(out.index("To be deleted"), out.index(f"Delete {OWN}? [y/N]"))
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [(OWN,)])
+        self.assertTrue((self.source / SESSION).exists())
+        self.assertFalse(list(self.root.rglob(f"*{OTHER}*")))
+
+    def test_session_opened_while_it_was_asking_is_refused(self) -> None:
+        def answer(_: str) -> str:
+            self.running(OWN)
+            return "y"
+
+        self.running()
+        before = self.files()
+        with mock.patch("builtins.input", answer):
+            self.assertIn("in use, so nothing was deleted", self.refused("rm", "-i", OWN))
+        self.assertEqual(
+            {name for name in self.files() if "running" not in name},
+            {name for name in before if "running" not in name},
+        )
+
+    def test_in_use_is_said_before_anything_is_asked(self) -> None:
+        with mock.patch("builtins.input", side_effect=AssertionError):
+            self.assertIn("in use", self.refused("rm", "-i", OWN, OTHER))
+
+    def assert_refused(self, expected: str, *arguments: str) -> None:
+        before = self.files()
+        self.assertIn(expected, self.refused("rm", *arguments, "--yes"))
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(2,)])
+
+    def test_session_in_use_is_refused(self) -> None:
+        self.assert_refused(f"in use, so nothing was deleted: {OTHER}. ", OWN, OTHER)
+        self.assertEqual(self.rm(OTHER)[0], 0)  # though it can be listed
+
+    def test_it_is_refused_if_nothing_says_what_is_in_use(self) -> None:
+        for answer in (
+            "",
+            "no",
+            "{}x",
+            '{"error": 1}',
+            "[1]",
+            '[{"pid": 1}]',
+            '[{"sessionId": 1}]',
+        ):
+            with self.subTest(answer):
+                self.says(answer)
+                self.assert_refused("can't tell whether a session is in use", OWN)
+        self.says("[]")
+        self.stand_in.write_text(f"#!{sys.executable}\nimport sys\nprint('[]')\nsys.exit(1)\n")
+        self.assert_refused("claude agents failed", OWN)
+        self.stand_in.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(60)\n")
+        with mock.patch.object(claude, "SOON", 0.2):
+            self.assert_refused("claude agents failed", OWN)
+        self.stand_in.unlink()
+        self.assert_refused("can't run claude", OWN)
+
+    def test_ids_that_are_refused(self) -> None:
+        close = f"{OWN[:-1]}2"
+        self.write(f"{PROJECT}/{close}.jsonl", b"{}\n")
+        self.write(f"{PROJECT}/memory/notes.md", b"a note")
+        self.write(f"{PROJECT}/notes.jsonl", b"{}\n")
+        for given, expected in (
+            (OWN[:-1], f"fits 2 sessions, so give more of the id: {OWN}, {close}"),
+            (OWN[:3], "at least the first 4 characters"),
+            ("", "at least the first 4 characters"),
+            ("memory", "no files of such a session: memory"),
+            ("notes", "no files of such a session: notes"),
+            (PROJECT[1:], "no files of such a session"),
+            ("../..", "no files of such a session"),
+            (f"{OWN}*", "no files of such a session"),
+        ):
+            with self.subTest(given):
+                self.assert_refused(expected, given)
+
+    def test_symlinks_are_not_followed(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        (elsewhere / OWN).mkdir(parents=True)
+        (elsewhere / OWN / "precious.txt").write_text("keep")
+        inside = self.source / PROJECT / OWN / "link"
+        inside.symlink_to(elsewhere)
+        project = self.source / "-linked"
+        project.symlink_to(elsewhere)
+        code, _, err = self.rm(OWN, "--yes")
+        self.assertEqual((code, err), (1, f"symlink, not looked in: {project}\n"))
+        self.assertFalse((self.source / PROJECT / OWN).exists())
+        self.assertEqual((elsewhere / OWN / "precious.txt").read_text(), "keep")
+        project.unlink()
+        named = self.source / PROJECT / f"{OTHER}.linked"
+        named.symlink_to(elsewhere)
+        self.running()
+        self.assertIn("is a symlink", self.refused("rm", OTHER, "--yes"))
+        self.assertTrue((self.source / PROJECT / f"{OTHER}.jsonl").exists())
+
+    def test_folders_that_are_symlinks_are_not_looked_in(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        self.history.rename(elsewhere)
+        self.history.symlink_to(elsewhere)
+        code, _, err = self.rm(OWN, "--yes")
+        self.assertEqual((code, err), (1, f"symlink, not looked in: {self.history}\n"))
+        self.assertTrue((elsewhere / OWN / "0123@v1").exists())
+
+    def test_file_history_is_found_when_only_the_transcripts_are_elsewhere(self) -> None:
+        usual = self.root / "nobody" / ".claude"
+        usual.mkdir(parents=True)
+        (usual / "projects").symlink_to(self.source)
+        self.history.rename(usual / "file-history")
+        self.assertIn(f"{usual / 'history.jsonl'}".replace(str(usual.parent), "~"), self.rm(OWN)[1])
+        self.removed(OWN)
+        self.assertEqual([path.name for path in (usual / "file-history").iterdir()], [OTHER])
+
+    def test_what_it_makes_is_private(self) -> None:
+        os.umask(0o022)  # as harvest has already changed it in this process
+        self.removed(OWN)
+        self.assertEqual((self.home / "gleanings.db").stat().st_mode & 0o077, 0)
+
+    def test_archive_and_source_must_be_apart(self) -> None:
+        before = self.files()
+        for home in (self.source, self.source / "inside", self.root):
+            self.home = home
+            with self.subTest(home):
+                self.assertIn("must not be inside one another", self.refused("rm", OWN, "--yes"))
+        self.assertEqual(self.files(), before)
+
+    def test_folder_that_cannot_be_read_stops_it(self) -> None:
+        for name in ("projects/-closed", "home/archive/-closed", "file-history"):
+            closed = self.root / name
+            closed.mkdir(exist_ok=True)
+            closed.chmod(0)
+            self.addCleanup(closed.chmod, 0o700)
+            with self.subTest(name):
+                self.assertIn(f"can't read {closed}", self.refused("rm", OWN, "--yes"))
+            closed.chmod(0o700)
+            self.assertTrue((self.source / SESSION).exists())
+
+    def test_it_waits_for_no_harvest(self) -> None:
+        with (self.home / ".lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assert_refused("another harvest or rm is running", OWN)
+
+    def test_no_control_characters_are_printed(self) -> None:
+        self.summary(headline="Red \x1b[31m")
+        self.write(f"-a\x1b[31mb/{OWN}.jsonl", b"{}\n")
+        self.harvest()
+        self.assertNotIn("\x1b", self.rm(OWN)[1])

@@ -6,7 +6,9 @@ the gigabytes.
 
 ## Invariants
 
-- Never write to `~/.claude/projects`.
+- Never write to `~/.claude/projects`, with one exception: `rm` deletes the files of the sessions it was given, there
+  and in `~/.claude/file-history`, and only with `--yes`, `-f` or an answer of yes to `-i`.
+- Only `rm` deletes from the archive.
 - A copy counts only once it has been decompressed and compared with what was read.
 - Never overwrite history: if a transcript doesn't begin with its old contents, keep both copies.
 - Never drop a session because its transcript has gone.

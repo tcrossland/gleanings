@@ -8,7 +8,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from gleanings.cli import main
+from gleanings.cli import main, parse
 from tests.support import SESSION, Sandbox, snapshot
 
 
@@ -36,6 +36,14 @@ class CommandTest(Sandbox):
         self.harvest()
         for path in [self.home, *self.home.rglob("*")]:
             self.assertEqual(path.stat().st_mode & 0o077, 0, path)
+
+    def test_no_test_can_reach_the_real_folders(self) -> None:
+        commands = ("harvest", "check", "status", "ls", "summarise", "rm x", "show x", "search x")
+        for command in commands:
+            _, options = parse(command.split())
+            for folder in (options.home, getattr(options, "source", options.home)):
+                with self.subTest(command=command, folder=folder):
+                    self.assertIn(self.root, folder.parents)
 
     def test_only_one_harvest_at_a_time(self) -> None:
         self.harvest()

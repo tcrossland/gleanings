@@ -290,6 +290,13 @@ def rebuild(archive: Path, path: Path) -> Outcome:
         new.unlink(missing_ok=True)
 
 
+def discard(path: Path) -> None:
+    """Delete the database, and anything that a load or a rebuild left beside it when cut off."""
+    for name in (path.name, f"{path.name}.new"):
+        for left in (name, f"{name}-journal"):
+            path.with_name(left).unlink(missing_ok=True)
+
+
 def update(archive: Path, path: Path) -> Outcome:
     """Bring the database up to date, or rebuild it if another version of this tool made it."""
     try:

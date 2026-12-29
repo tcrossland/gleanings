@@ -1,6 +1,6 @@
 """The archive: a compressed copy of every file under the transcripts' folder.
 
-It mirrors that folder, with ".zst" added to each name. Transcripts are only ever read.
+It mirrors that folder, with ".zst" added to each name. Transcripts are only read here.
 """
 
 import os

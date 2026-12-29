@@ -7,6 +7,8 @@ search    find sessions by the words in their prompts, replies, commands and sum
 summarise write a summary of a session with a Claude model, which costs money
 ls        list sessions, one line for each, or their summaries by project (list is the same)
 show      print one session in full, and the command that resumes it
+rm        delete sessions for good, here and in Claude Code's own folder; without -i or --yes, only
+          list what would go
 status    say when the last harvest was, what isn't archived, and how many sessions have a summary;
           also what runs when no command is given
 """
@@ -24,8 +26,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import gleanings
-from gleanings import archive, claude, database
-from gleanings.ids import FEWEST, starting
+from gleanings import archive, claude, database, removing
+from gleanings.ids import FEWEST, fitting, starting
 from gleanings.listing import describe_all, describe_briefly, list_summaries
 from gleanings.outcome import Outcome, Style, dollars, shorten, style_for, styled, visible
 from gleanings.search import Result, names, one_line, search
@@ -80,7 +82,7 @@ def check_apart(source: Path, home: Path) -> None:
 
 @contextmanager
 def sole_use(home: Path) -> Iterator[None]:
-    """Hold the lock that stops two harvests from running at once."""
+    """Hold the lock that stops harvest and rm from running at the same time, or twice at once."""
     try:
         home.mkdir(parents=True, exist_ok=True)
         lock = (home / ".lock").open("w")
@@ -90,7 +92,7 @@ def sole_use(home: Path) -> Iterator[None]:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise Refused("another harvest is running") from error
+            raise Refused("another harvest or rm is running") from error
         yield
 
 
@@ -223,9 +225,9 @@ def proposal(
     )
 
 
-def whole_id(opened: sqlite3.Connection, given: str) -> str:
-    """The id that a session was given by the start of. One that fits none is left as it is."""
-    found = starting(opened, given)
+def whole_id(found: Sequence[str], given: str) -> str:
+    """The id that a session was given by the start of, out of those that fit. If none does, it is
+    left as it is."""
     if given not in found and len(given) < FEWEST:
         raise Refused(f"give at least the first {FEWEST} characters of an id, not '{given}'")
     if len(found) > 1:
@@ -246,7 +248,7 @@ def run_summarise(options: argparse.Namespace) -> int:
     path, copies = options.home / "gleanings.db", (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(path)) as opened:
-            ids = [whole_id(opened, given) for given in options.sessions]
+            ids = [whole_id(starting(opened, given), given) for given in options.sessions]
             planned = plan(opened, copies, ids, *filters)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
@@ -349,7 +351,8 @@ def run_show(options: argparse.Namespace) -> int:
     copies = (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            record = find_session(opened, copies, whole_id(opened, options.session))
+            session = whole_id(starting(opened, options.session), options.session)
+            record = find_session(opened, copies, session)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     if not record:
@@ -358,6 +361,93 @@ def run_show(options: argparse.Namespace) -> int:
         print(visible(line), file=sys.stderr)
     print_long(describe_session(record, options.source, copies, width(), own_style()))
     return 1 if record.unread else 0
+
+
+def refuse_if_running(sessions: Collection[str]) -> None:
+    try:
+        running = claude.running()
+    except claude.Unanswered as error:
+        raise Refused(f"can't tell whether a session is in use: {error}") from error
+    if used := [session for session in sessions if session in running]:
+        raise Refused(
+            f"in use, so nothing was deleted: {', '.join(used)}. Close it in the terminal, or archive "
+            "or delete it in the desktop app, which keeps it running for a while after its last turn"
+        )
+
+
+def recall(path: Path, sessions: Sequence[str]) -> dict[str, removing.Known | None]:
+    """What the database says of sessions, if it can be read. They can be deleted all the same."""
+    try:
+        return removing.recall(path, sessions)
+    except (database.Unusable, sqlite3.Error) as error:
+        print(visible(f"the database can't say more about them: {error}"), file=sys.stderr)
+        return dict.fromkeys(sessions)
+
+
+@contextmanager
+def nothing_unread() -> Iterator[None]:
+    """Refuse to delete anything of a session if part of it can't be read, or is a symlink."""
+    try:
+        yield
+    except removing.Unsafe as error:
+        raise Refused(str(error)) from error
+    except OSError as error:
+        raise Refused(f"can't read {error.filename}: {error.strerror}") from error
+
+
+def agreed(sessions: Sequence[str]) -> tuple[str, ...]:
+    """Those of some sessions that the user says to delete, asked about one at a time."""
+
+    def ask(session: str) -> bool:
+        try:
+            return input(f"Delete {session}? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:  # nobody is there to say yes
+            print()
+            return False
+
+    return tuple(session for session in sessions if ask(session))
+
+
+def beside(source: Path) -> Path:
+    """The folder that Claude Code's folder of transcripts is in, even if that is a symlink to
+    somewhere else, which has been followed by now."""
+    usual = Path(SOURCE).expanduser()
+    return (usual if usual.resolve() == source else source).parent
+
+
+def run_rm(options: argparse.Namespace) -> int:
+    check_apart(options.source, options.home)
+    copies, path = (options.home / "archive").resolve(), options.home / "gleanings.db"
+    others = beside(options.source)
+    with nothing_unread():
+        every = removing.look(options.source, others, copies)
+        ids = removing.sessions(every)
+        chosen = tuple(dict.fromkeys(whole_id(fitting(ids, one), one) for one in options.sessions))
+        if unknown := [session for session in chosen if session not in ids]:
+            raise Refused(f"no files of such a session: {', '.join(unknown)}")
+        found = removing.only(every, chosen)
+        described = removing.describe(found, recall(path, chosen), others / "history.jsonl")
+    for line in found.skipped:
+        print(visible(line), file=sys.stderr)
+    incomplete = 1 if found.skipped else 0
+    if not (options.yes or options.interactive):
+        print_long(
+            f"{described}\n\nNothing has been deleted. Add --yes to go ahead, or -i to be asked "
+            "about each session."
+        )
+        return incomplete
+    print(described, end="\n\n", flush=True)
+    refuse_if_running(chosen)
+    if options.interactive and not (chosen := agreed(chosen)):
+        print("Nothing has been deleted.")
+        return incomplete
+    os.umask(0o077)  # as in harvest
+    with sole_use(options.home):
+        with nothing_unread():  # looked for again, as a harvest may just have added a copy
+            found = removing.only(removing.look(options.source, others, copies), chosen)
+        refuse_if_running(chosen)  # asked again, as one may have been opened since
+        print("Deleting, then building the database again.", flush=True)
+        return report(removing.remove(found, copies, path)) or incomplete
 
 
 def read_last_harvest(home: Path) -> tuple[str, tuple[str, ...]]:
@@ -463,13 +553,29 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     )
     shower = add("show", run_show, "print one session in full, and the command that resumes it")
     shower.add_argument("session", help="its id, or the start of it")
+    remover = add(
+        "rm",
+        run_rm,
+        "delete sessions for good, from the archive and from Claude Code's own folder; without -i "
+        "or --yes, only list what would go",
+    )
+    remover.add_argument(
+        "sessions", nargs="+", metavar="session", help="a session's id, or the start of it"
+    )
+    consent = remover.add_mutually_exclusive_group()
+    consent.add_argument(
+        "-f", "--yes", action="store_true", help="go ahead: delete them all, without asking"
+    )
+    consent.add_argument(
+        "-i", "--interactive", action="store_true", help="ask before deleting each session"
+    )
     teller = add(
         "status",
         run_status,
         "say when the last harvest was, what isn't archived, and how many sessions have a summary; "
         "also what runs when no command is given",
     )
-    for command in (copier, checker, writer, shower, teller):
+    for command in (copier, checker, writer, shower, remover, teller):
         command.add_argument(
             "--source",
             type=folder,

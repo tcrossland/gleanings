@@ -14,6 +14,7 @@ import tempfile
 import termios
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gleanings import archive, copies
 from gleanings.cli import main
@@ -65,6 +66,10 @@ class Sandbox(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+        # So that a command that isn't given a folder can never reach the real ones.
+        home = mock.patch.dict(os.environ, HOME=str(self.root / "nobody"))
+        home.start()
+        self.addCleanup(home.stop)
         self.source, self.home = self.root / "projects", self.root / "home"
         self.archive = self.home / "archive"
         self.clock = 1_700_000_000
@@ -81,7 +86,7 @@ class Sandbox(unittest.TestCase):
 
     def with_folders(self, command: str, *others: str) -> list[str]:
         folders = ["--home", str(self.home)]
-        if command in ("harvest", "check", "summarise", "status"):
+        if command in ("harvest", "check", "summarise", "rm", "status"):
             folders += ["--source", str(self.source)]
         return [command, *folders, *others]
 
@@ -118,8 +123,9 @@ class Sandbox(unittest.TestCase):
 
     def refused(self, command: str, *others: str) -> str:
         """What a command says when it refuses to run."""
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
+        out, err = io.StringIO(), io.StringIO()
+        captured = contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)
+        with captured[0], captured[1], self.assertRaises(SystemExit) as stopped:
             main(self.with_folders(command, *others))
         self.assertEqual(stopped.exception.code, 2)
         return err.getvalue()

@@ -1,0 +1,230 @@
+"""Deleting sessions: finding what is named after it, and deleting that in an order that is safe.
+
+This is the only part of gleanings that deletes anything in the archive, or in Claude Code's folders.
+Everything it deletes is named after a session's id, and it follows no symlinks.
+"""
+
+import os
+import re
+import shutil
+import stat
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import closing
+from pathlib import Path
+from typing import NamedTuple
+
+from gleanings import database
+from gleanings.outcome import Outcome, in_units, shorten, visible
+from gleanings.search import names
+
+ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+HISTORY = "file-history"  # has a folder for each session
+NAMED = 5  # related sessions
+
+ABOUT = """
+SELECT s.ended, ifnull(s.title, ''), ifnull(m.headline, '')
+FROM sessions s LEFT JOIN summaries m ON m.session = s.id WHERE s.id = ?
+"""
+# A fork's transcript repeats what it was made from, so either can hold text of the other.
+RELATED = """
+SELECT id FROM sessions WHERE id IN (
+    SELECT session FROM ancestors WHERE ancestor = :id
+    UNION SELECT ancestor FROM ancestors WHERE session = :id
+) ORDER BY id
+"""
+
+
+class Unsafe(Exception):
+    """Something named after a session that isn't to be deleted, and why."""
+
+
+class Named(NamedTuple):
+    """The files and folders that are named after some sessions."""
+
+    history: tuple[Path, ...]  # Claude Code's copies of files that sessions edited
+    originals: tuple[Path, ...]  # in Claude Code's folder, with the transcripts last
+    copies: tuple[Path, ...]  # in the archive, summaries included
+    skipped: tuple[str, ...]  # a line for each folder that wasn't looked in
+
+
+class Known(NamedTuple):
+    """What the database says of a session."""
+
+    day: str
+    names: tuple[str, ...]
+    related: tuple[str, ...]  # the sessions it was made from, and those made from it
+
+
+def owner(name: str) -> str | None:
+    """The id that a file or folder is named after, alone or before a full stop. None if none is.
+
+    It can start with a full stop, as a copy that was cut off halfway does.
+    """
+    start = name.removeprefix(".").partition(".")[0]
+    return start if ID.fullmatch(start) else None
+
+
+def look_in(root: Path) -> tuple[list[Path], list[str]]:
+    """What is named after a session in a folder or in one directly inside it, and a line for each
+    of those that wasn't looked in. Raises OSError if one can't be read."""
+    if not os.path.lexists(root):
+        return [], []
+    if root.is_symlink():
+        return [], [f"symlink, not looked in: {root}"]
+    found, skipped = [], []
+    for path in sorted(root.iterdir()):
+        if owner(path.name):
+            found.append(path)
+        elif path.is_symlink():
+            if path.is_dir():
+                skipped.append(f"symlink, not looked in: {path}")
+        elif stat.S_ISDIR(path.lstat().st_mode):
+            found += (one for one in sorted(path.iterdir()) if owner(one.name))
+    return found, skipped
+
+
+def look(source: Path, beside: Path, archive: Path) -> Named:
+    """Everything that is named after a session, in all three places. File history is in the folder
+    beside, which holds what else Claude Code keeps."""
+    history, missed = look_in(beside / HISTORY)
+    originals, unread = look_in(source)
+    copies, unopened = look_in(archive)
+    originals.sort(key=lambda path: path.suffix == ".jsonl")
+    skipped = (*missed, *unread, *unopened)
+    return Named(tuple(history), tuple(originals), tuple(copies), skipped)
+
+
+def every(named: Named) -> tuple[Path, ...]:
+    return (*named.history, *named.originals, *named.copies)
+
+
+def sessions(named: Named) -> frozenset[str]:
+    return frozenset(filter(None, (owner(path.name) for path in every(named))))
+
+
+def only(named: Named, chosen: Collection[str]) -> Named:
+    """What is named after the sessions chosen. Raises Unsafe if a symlink is."""
+
+    def own(paths: Iterable[Path]) -> tuple[Path, ...]:
+        return tuple(path for path in paths if owner(path.name) in chosen)
+
+    found = Named(own(named.history), own(named.originals), own(named.copies), named.skipped)
+    if links := [path for path in every(found) if path.is_symlink()]:
+        raise Unsafe(f"{links[0]} is a symlink, so delete it yourself first")
+    return found
+
+
+def sizes(path: Path) -> list[int]:
+    """The size of a file, or of each file in a folder. Raises OSError if one can't be read."""
+
+    def stop(error: OSError) -> None:
+        raise error
+
+    if not stat.S_ISDIR(path.lstat().st_mode):
+        return [path.lstat().st_size]
+    return [
+        (Path(folder) / name).lstat().st_size
+        for folder, _, files in os.walk(path, onerror=stop)
+        for name in files
+    ]
+
+
+def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
+    """What the database says of some sessions, with None for any that it doesn't have."""
+
+    def about(session: str) -> Known | None:
+        if not (row := opened.execute(ABOUT, [session]).fetchone()):
+            return None
+        related = tuple(id_ for (id_,) in opened.execute(RELATED, {"id": session}))
+        return Known(row[0][:10], names(row[1], row[2]), related)
+
+    with closing(database.open_to_read(path)) as opened:
+        return {session: about(session) for session in sessions}
+
+
+def files_in(paths: Iterable[Path]) -> str:
+    """How many files there are in some files and folders, and their size."""
+    found = [size for path in paths for size in sizes(path)]
+    return f"{len(found)} {'file' if len(found) == 1 else 'files'}, {in_units(sum(found))}"
+
+
+def describe_related(related: Sequence[str]) -> str:
+    more = f" and {len(related) - NAMED} more" if len(related) > NAMED else ""
+    return f"Text it shares with these stays in them: {', '.join(related[:NAMED])}{more}"
+
+
+def describe_one(session: str, named: Named, known: Known | None, chosen: Collection[str]) -> str:
+    """A session, and each folder that something of it would be deleted from."""
+    heading = [f"{known.day}  {known.names[0]}", *known.names[1:], session] if known else [session]
+    places: dict[Path, list[Path]] = {}
+    for path in every(only(named, {session})):
+        places.setdefault(path.parent, []).append(path)
+    related = [one for one in known.related if one not in chosen] if known else []
+    return "\n    ".join(
+        (
+            *heading,
+            *(f"{shorten(str(folder))}: {files_in(paths)}" for folder, paths in places.items()),
+            *([describe_related(related)] if related else []),
+        )
+    )
+
+
+def describe(named: Named, known: Mapping[str, Known | None], history: Path) -> str:
+    """What deleting some sessions would take away, and what it would leave."""
+    stays = (
+        f"prompts typed in a terminal, in {shorten(str(history))}",
+        "entries in the desktop app, for sessions run there: delete them there first",
+        "whatever Anthropic keeps on its servers",
+    )
+    total = f"{len(known)} sessions: {files_in(every(named))}"
+    blocks = (
+        "To be deleted for good, with no way to bring it back:",
+        *(describe_one(session, named, about, known) for session, about in known.items()),
+        *([total] if len(known) > 1 else []),
+        "\n    ".join(("Not deleted:", *stays)),
+    )
+    return "\n\n".join("\n".join(map(visible, block.split("\n"))) for block in blocks)
+
+
+def delete(path: Path) -> None:
+    try:
+        folder = stat.S_ISDIR(path.lstat().st_mode)
+    except FileNotFoundError:
+        return  # it has gone since it was found
+    if folder:
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def delete_all(paths: Iterable[Path]) -> str | None:
+    """Delete some files and folders in order. Stop at the first that can't be, and say why."""
+    for path in paths:
+        try:
+            delete(path)
+        except OSError as error:
+            return f"{error.filename or path}: {error.strerror}"
+    return None
+
+
+def remove(named: Named, archive: Path, path: Path) -> Outcome:
+    """Delete what is named after some sessions, and build the database again without them.
+
+    The database goes first. If this is cut off, it can't then be left with their text in it,
+    and the next harvest builds it again. The archive's copies go last, once Claude Code's files have
+    all gone, as otherwise the next harvest would bring them back.
+    """
+    try:
+        number = sum(len(sizes(one)) for one in every(named))
+        database.discard(path)
+    except OSError as error:
+        why = f"nothing was deleted from either folder: {error.filename}: {error.strerror}"
+        return Outcome(problems=(why,))
+    problem = delete_all((*named.history, *named.originals)) or delete_all(named.copies)
+    rebuilt = database.update(archive, path) if archive.exists() else Outcome()
+    if problem:
+        left = f"not everything was deleted: {problem}. Put that right and run this again."
+        return Outcome(rebuilt.counts, (left, *rebuilt.problems))
+    deleted = Outcome(Counter({f"{'file' if number == 1 else 'files'} deleted": number}))
+    return deleted + Outcome(rebuilt.counts, rebuilt.problems)

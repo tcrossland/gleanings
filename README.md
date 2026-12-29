@@ -6,7 +6,8 @@ Claude Code saves each session as a transcript under `~/.claude/projects`. By de
 days, except for sessions from the desktop app's Code tab, which it keeps at any age unless your organisation's
 settings say otherwise. `gleanings` copies them all into a compressed archive, tells you when every copy is good, and
 puts their text in a database that you can search. On request, a Claude model summarises a session. It needs nothing but
-Python's standard library (and Claude Code, for summaries), and it never changes a transcript.
+Python's standard library (and Claude Code, for summaries and for `rm`). It never changes a transcript, and only `rm`
+deletes one.
 
 **If you use Claude Code in a terminal, run `harvest` now,** and at least once in every 30 days after that.
 
@@ -54,7 +55,7 @@ is due, but not that every copy is good. Sessions where nothing was said aren't 
 something that it couldn't read, and 0 otherwise.
 
 `--source` and `--home` change where transcripts are read from and where the archive goes. If you use them, give the
-same ones to `check`, `status`, `summarise` and `show`, and the same `--home` to `search` and `ls`.
+same ones to `check`, `status`, `summarise`, `show` and `rm`, and the same `--home` to `search` and `ls`.
 
 ## What is kept
 
@@ -62,7 +63,7 @@ Everything under `~/.claude/projects` is copied, including subagent transcripts 
 `memory` folder, which doesn't expire. Symlinks aren't followed: `harvest` and `check` name each
 one they find and exit with 1.
 If a transcript was rewritten and no longer begins with its old contents, the older copy is kept beside the new one,
-with the date in its name. Nothing is ever deleted from the archive.
+with the date in its name. Only [`rm`](#delete-a-session) deletes anything from the archive.
 
 **The archive is private.** Transcripts hold whatever Claude read or ran, passwords and keys included, and the archive
 holds exact copies. Only your user account can read it, but it isn't encrypted.
@@ -197,6 +198,37 @@ It ends with the command that resumes the session in Claude Code. If the transcr
 it from the archive to your home folder, which needs the `zstd` command.
 
 A session that was forked or resumed from another may hold only what came after. `show` names those it was made from.
+
+## Delete a session
+
+```bash
+gleanings rm 11111111
+```
+
+lists what would be deleted of a session, given its id or the first few characters of it, and deletes nothing. You can
+give several ids. To go ahead, add one of these:
+
+| Option | What it does |
+| --- | --- |
+| `-i`, `--interactive` | Asks about each session. Any answer but `y` or `yes` keeps it |
+| `-f`, `--yes` | Deletes them all without asking |
+
+**There is no undo.** `rm` deletes a session's transcript, subagents and saved tool output from `~/.claude/projects`, and
+the copies of files that it edited from `~/.claude/file-history`. It deletes the archive's copies and the summary too,
+and then builds the database again, which takes a while with a large archive.
+
+**If you ran the session in the desktop app, delete it there first.** That removes the app's own record of it, but can
+leave the transcript, which `rm` then deletes.
+
+Nothing is deleted if any of the sessions is in use, or if `rm` can't tell, as it needs the `claude` command for that. The
+desktop app keeps a session running for a while after its last turn.
+
+Some traces stay: prompts typed in a terminal, in `~/.claude/history.jsonl`, and whatever Anthropic keeps on its servers.
+A session that was forked from another repeats what came before, so each keeps the text that they share. `rm` names the
+ones it knows of.
+
+If `rm` is cut off, or says that not everything was deleted, run it again. If it then finds no files of the session, run
+`harvest`, which builds the database again.
 
 ## Query the database
 
