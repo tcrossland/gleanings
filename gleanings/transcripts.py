@@ -30,7 +30,6 @@ IGNORED_RECORDS = frozenset(
         "data-flow-records",
         "declined-call",
         "denial-counts",
-        "derived-from",
         "file-history-delta",
         "file-history-snapshot",
         "fork-context-ref",
@@ -82,6 +81,7 @@ class Session(NamedTuple):
     started: str
     ended: str
     cost: float | None
+    cost_incomplete: bool | None
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,7 @@ class Line:
     message: Message | None = None
     calls: tuple[Call, ...] = ()
     failures: Mapping[str, bool] = field(default_factory=dict)  # by call, for each result
+    ancestors: tuple[tuple[str, str], ...] = ()  # a session, and one it was forked or resumed from
     unfamiliar: tuple[str, ...] = ()
 
 
@@ -99,6 +100,7 @@ class Transcript:
     messages: tuple[Message, ...]
     calls: tuple[Call, ...]
     sessions: tuple[Session, ...]
+    ancestors: tuple[tuple[str, str], ...]
     unfamiliar: Counter[str]
 
 
@@ -119,15 +121,27 @@ def clean(text: object) -> str | None:
     return mask(text.encode(errors="replace").decode())
 
 
+def optional(value: object) -> str | None:
+    """A name or an identifier, if there is one, that is safe to store as it is."""
+    return None if value is None else required(value)
+
+
+def required(value: object) -> str:
+    if not value or not isinstance(value, str):
+        raise ValueError("not a name or an identifier")
+    value.encode()  # raises a ValueError too, if it isn't valid Unicode
+    return value
+
+
 def parse_call(block: Mapping[str, Any], message: Message) -> Call:
     given = block["input"]
     path = given.get("file_path") or given.get("notebook_path") or given.get("path")
     return Call(
-        block["id"],
+        required(block["id"]),
         message.session,
         message.agent,
         message.time,
-        block["name"],
+        required(block["name"]),
         clean(given.get("command")),
         clean(path),
         failed=None,  # until its result is found
@@ -143,12 +157,12 @@ def parse_message(record: Mapping[str, Any], source: Mapping[str, Any], content:
     elif source.get("isMeta"):
         origin = "meta"
     message = Message(
-        record["uuid"],
-        record["sessionId"],
-        record.get("agentId"),
-        record["timestamp"],
+        required(record["uuid"]),
+        required(record["sessionId"]),
+        optional(record.get("agentId")),
+        required(record["timestamp"]),
         "assistant" if record["type"] == "assistant" else "user",
-        origin,
+        optional(origin),
         clean("\n".join(block["text"] for block in blocks if block["type"] == "text")),
     )
     known = IGNORED_BLOCKS | {"text", "tool_use", "tool_result"}
@@ -157,16 +171,16 @@ def parse_message(record: Mapping[str, Any], source: Mapping[str, Any], content:
         {
             "directory": clean(record.get("cwd")),
             "branch": clean(record.get("gitBranch")),
-            "version": record.get("version"),
+            "version": optional(record.get("version")),
         },
         message,
         tuple(parse_call(block, message) for block in blocks if block["type"] == "tool_use"),
         {
-            block["tool_use_id"]: bool(block.get("is_error"))
+            required(block["tool_use_id"]): bool(block.get("is_error"))
             for block in blocks
             if block["type"] == "tool_result"
         },
-        tuple(f'block type "{b["type"]}"' for b in blocks if b["type"] not in known),
+        unfamiliar=tuple(f'block type "{b["type"]}"' for b in blocks if b["type"] not in known),
     )
 
 
@@ -181,15 +195,21 @@ def parse_record(record: Mapping[str, Any]) -> Line:
                 return parse_message(record, attachment, attachment["prompt"])
             return Line()
         case "custom-title":
-            return Line(record["sessionId"], {"title": clean(record["customTitle"])})
+            return Line(required(record["sessionId"]), {"title": clean(record["customTitle"])})
         case "ai-title":
-            return Line(record["sessionId"], {"suggested title": clean(record["aiTitle"])})
-        case "cost-state":
-            # A total that leaves out a model with no known price is no use as a total.
-            known = not record.get("hasUnknownModelCost")
             return Line(
-                record["sessionId"], {"cost": float(record["totalCostUSD"]) if known else None}
+                required(record["sessionId"]), {"suggested title": clean(record["aiTitle"])}
             )
+        case "cost-state":
+            # A model with no known price is left out of the total from then on.
+            facts = {"cost": float(record["totalCostUSD"])}
+            if record.get("hasUnknownModelCost"):
+                facts["cost incomplete"] = True
+            return Line(required(record["sessionId"]), facts)
+        case "derived-from":
+            session = required(record["sessionId"])
+            sources = [a for a in record["sessions"] if a["type"] == "claude_code_session"]
+            return Line(ancestors=tuple((session, required(a["id"])) for a in sources))
         case kind if kind in IGNORED_RECORDS:
             return Line()
         case kind:
@@ -199,11 +219,11 @@ def parse_record(record: Mapping[str, Any]) -> Line:
 def parse_line(line: bytes) -> Line:
     try:
         record = json.loads(line)
-    except ValueError:
+    except ValueError, RecursionError:
         return Line(unfamiliar=("line that isn't valid JSON",))
     try:
         return parse_record(record)
-    except AttributeError, KeyError, TypeError, ValueError:
+    except AttributeError, KeyError, OverflowError, TypeError, ValueError:
         kind = record.get("type") if isinstance(record, dict) else None
         return Line(unfamiliar=(f'record of type "{kind}" in an unfamiliar form',))
 
@@ -213,6 +233,7 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
     calls: list[Call] = []
     failures: dict[str, bool] = {}
     facts: dict[str, dict[str, Any]] = {}  # by session, a later line's replacing an earlier one's
+    ancestors: list[tuple[str, str]] = []
     unfamiliar: Counter[str] = Counter()
     version = "unknown"
     for line in map(parse_line, lines):
@@ -221,6 +242,7 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
         if line.message:
             messages.append(line.message)
         calls += line.calls
+        ancestors += line.ancestors
         failures |= line.failures
         if line.session:
             facts[line.session] = facts.get(line.session, {}) | line.facts
@@ -228,6 +250,7 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
         tuple(messages),
         tuple(call._replace(failed=failures.get(call.call)) for call in calls),
         summarise_sessions(messages, facts, project),
+        tuple(ancestors),
         unfamiliar,
     )
 
@@ -249,6 +272,7 @@ def summarise_sessions(
             min(found),
             max(found),
             facts[session].get("cost"),
+            facts[session].get("cost incomplete", False) if "cost" in facts[session] else None,
         )
         for session, found in times.items()
     )

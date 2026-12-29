@@ -4,8 +4,9 @@ It is built from the archive alone. Delete it and the next harvest builds it aga
 `sqlite3`, its tables are:
 
 sessions  one row for each session with a message: project (its folder's name), the directory and
-          branch it was last in, title, when it started and ended, and cost in US dollars, which is
-          empty when Claude Code recorded none
+          branch it was last in, title, when it started and ended (all times are UTC), and cost in
+          US dollars. cost is empty when Claude Code recorded none, and too low when
+          cost_incomplete is 1, as then it knew no price for one of the models
 messages  one row for each prompt, reply or other record, once, even if several transcripts hold it.
           text is empty where there was none to keep, as with tool output and thinking. agent is
           the subagent, if any. origin says where a user message came from: "human", "meta" (added
@@ -15,6 +16,10 @@ calls     one row for each tool call: its command or path, if it had one, and wh
 passages  the text of messages and the commands of calls together, searched through passages_index:
           SELECT p.* FROM passages_index JOIN passages p ON p.id = passages_index.rowid
           WHERE passages_index MATCH 'word'
+ancestors the sessions that a session was forked, resumed or otherwise made from. A fork's
+          transcript repeats messages and calls, which stay with the session they came from. Older
+          versions of Claude Code don't record this, and then the transcript that was changed
+          first has them
 files     the copies that have been loaded
 """
 
@@ -41,11 +46,12 @@ from gleanings.transcripts import (
 WORKERS = 6  # processes, as parsing holds the interpreter lock
 
 # Raise this when the tables, the parser or the masking change: the database is then rebuilt.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER, modified INTEGER);
 CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT, directory TEXT, branch TEXT, title TEXT,
-    started TEXT, ended TEXT, cost REAL);
+    started TEXT, ended TEXT, cost REAL, cost_incomplete INTEGER);
+CREATE TABLE ancestors (session TEXT, ancestor TEXT, PRIMARY KEY (session, ancestor));
 CREATE TABLE messages (id INTEGER PRIMARY KEY, uuid TEXT UNIQUE, session TEXT, agent TEXT,
     time TEXT, role TEXT, origin TEXT, text TEXT);
 CREATE TABLE calls (id INTEGER PRIMARY KEY, call TEXT UNIQUE, session TEXT, agent TEXT,
@@ -59,23 +65,32 @@ CREATE VIRTUAL TABLE passages_index USING fts5(text, content='passages', content
     tokenize='porter unicode61');  -- finds "deleted" for "delete"
 """
 
+ADD_ANCESTOR = "INSERT OR IGNORE INTO ancestors VALUES (?, ?)"
+# A record already loaded from a fork goes to the session that the fork came from.
 ADD_MESSAGE = """
-INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO NOTHING
+INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (uuid) DO UPDATE SET session = excluded.session
+    WHERE (session, excluded.session) IN (SELECT session, ancestor FROM ancestors)
 """
 ADD_CALL = """
 INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed)
+ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed),
+    session = iif((session, excluded.session) IN (SELECT session, ancestor FROM ancestors),
+        excluded.session, session)
 """
-# A session's cost is a running total, so the highest is the latest.
+# A session's cost is a running total, so the highest is taken for the latest. Nothing guarantees
+# that, but no transcript has been seen where it fell.
 ADD_SESSION = """
-INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
-    cost = max(ifnull(cost, excluded.cost), ifnull(excluded.cost, cost))
+    started = min(started, excluded.started), ended = max(ended, excluded.ended),
+    cost = max(ifnull(cost, excluded.cost), ifnull(excluded.cost, cost)),
+    cost_incomplete = max(ifnull(cost_incomplete, excluded.cost_incomplete),
+        ifnull(excluded.cost_incomplete, cost_incomplete))
 """
 UPDATE_SESSION = f"""{ADD_SESSION},
     project = excluded.project, directory = excluded.directory, branch = excluded.branch,
-    title = ifnull(excluded.title, title),
-    started = min(started, excluded.started), ended = max(ended, excluded.ended)
+    title = ifnull(excluded.title, title)
 """
 INDEX_PASSAGES = """
 INSERT INTO passages_index (rowid, text) SELECT id, text FROM passages WHERE id > ?
@@ -105,17 +120,6 @@ def connect(address: str) -> tuple[sqlite3.Connection, bool]:
     return database, version == SCHEMA_VERSION
 
 
-def open_database(path: Path) -> sqlite3.Connection:
-    """The database, made afresh if there is none or another version of this tool made it."""
-    database, current = connect(path.as_uri())
-    if not current:
-        database.close()
-        path.unlink()
-        database, _ = connect(path.as_uri())
-        database.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;")
-    return database
-
-
 def open_to_read(path: Path) -> sqlite3.Connection:
     if not path.exists():
         raise Unusable(f"no database at {path}: run harvest first")
@@ -129,8 +133,8 @@ def open_to_read(path: Path) -> sqlite3.Connection:
 def find_new(archive: Path, database: sqlite3.Connection) -> tuple[list[File], tuple[str, ...]]:
     """The transcripts to load, in the order to load them, and a line for each thing unread.
 
-    A forked session repeats records of the one it came from, and the first to be loaded keeps
-    them. So sessions come before subagents, and older ones before newer.
+    When two hold the same record and neither is known to come from the other, the first to be
+    loaded keeps it. So sessions come before subagents, and those changed first before the rest.
     """
     loaded = set(database.execute("SELECT name, size, modified FROM files"))
     names, unread = find_files(archive)
@@ -172,6 +176,7 @@ def last_id(database: sqlite3.Connection) -> int:
 
 
 def add_records(database: sqlite3.Connection, transcript: Transcript, ids: Iterator[int]) -> None:
+    database.executemany(ADD_ANCESTOR, transcript.ancestors)  # first, as the others look there
     database.executemany(ADD_MESSAGE, ((next(ids), *row) for row in transcript.messages))
     database.executemany(ADD_CALL, ((next(ids), *row) for row in transcript.calls))
 
@@ -216,9 +221,27 @@ def load(archive: Path, database: sqlite3.Connection) -> Outcome:
     )
 
 
-def update(archive: Path, path: Path) -> Outcome:
+def rebuild(archive: Path, path: Path) -> Outcome:
+    """Load everything into a new database, which takes its place only once it is complete."""
+    new = path.with_name(f"{path.name}.new")
+    new.unlink(missing_ok=True)  # left by a rebuild that was cut off
     try:
-        with closing(open_database(path)) as database:
-            return load(archive, database)
-    except sqlite3.Error as error:
+        with closing(sqlite3.connect(new)) as database:
+            database.executescript(f"{SCHEMA} PRAGMA user_version = {SCHEMA_VERSION};")
+            outcome = load(archive, database)
+        new.replace(path)
+        return outcome
+    finally:
+        new.unlink(missing_ok=True)
+
+
+def update(archive: Path, path: Path) -> Outcome:
+    """Bring the database up to date, or rebuild it if another version of this tool made it."""
+    try:
+        database, current = connect(path.as_uri())
+        with closing(database):
+            if current:
+                return load(archive, database)
+        return rebuild(archive, path)
+    except (OSError, sqlite3.Error) as error:
         return Outcome(problems=(f"the database wasn't updated: {error}",))

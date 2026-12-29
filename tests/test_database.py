@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 from unittest import mock
 
@@ -28,6 +29,9 @@ class DatabaseTest(Sandbox):
             result("eeeee", "dddd", True),
             call("ffffff", "Read", file_path="/made/up/file"),
             record("user", "ggggggg", "added by Claude Code", isMeta=True),
+            record("user", "hhhhhhhh", "what went before", isCompactSummary=True),
+            call("iiiiiiiii", "NotebookEdit", notebook_path="/made/up/book"),
+            call("jjjjjjjjjj", "Grep", path="/made/up/folder"),
             {"type": "ai-title", "aiTitle": "Suggested", "sessionId": OWN},
             {"type": "custom-title", "customTitle": "Chosen", "sessionId": OWN},
             {"type": "ai-title", "aiTitle": "Suggested again", "sessionId": OWN},
@@ -45,16 +49,24 @@ class DatabaseTest(Sandbox):
                 ("eeeee", "user", None, None),
                 ("ffffff", "assistant", None, None),
                 ("ggggggg", "user", "meta", "added by Claude Code"),
+                ("hhhhhhhh", "user", "summary", "what went before"),
+                ("iiiiiiiii", "assistant", None, None),
+                ("jjjjjjjjjj", "assistant", None, None),
             ],
         )
         self.assertEqual(
             self.rows("SELECT tool, command, path, failed FROM calls ORDER BY time"),
-            [("Bash", "make test", None, 1), ("Read", None, "/made/up/file", None)],
+            [
+                ("Bash", "make test", None, 1),
+                ("Read", None, "/made/up/file", None),
+                ("NotebookEdit", None, "/made/up/book", None),
+                ("Grep", None, "/made/up/folder", None),
+            ],
         )
-        times = "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:07.000Z"
+        times = "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:10.000Z"
         self.assertEqual(
             self.rows("SELECT * FROM sessions"),
-            [(OWN, "-made-up-project", "/made/up", "main", "Chosen", *times, 2.5)],
+            [(OWN, "-made-up-project", "/made/up", "main", "Chosen", *times, 2.5, 0)],
         )
 
     def test_prompt_sent_while_claude_was_working_is_kept(self) -> None:
@@ -94,6 +106,90 @@ class DatabaseTest(Sandbox):
         (self.home / "gleanings.db").unlink()
         self.harvest()
         self.assertEqual(self.everything(), rebuilt)
+
+    def test_fork_leaves_what_it_shares_with_the_session_it_came_from(self) -> None:
+        fork = "00000000-0000-0000-0000-000000000000"
+        shared = [record("user", "a", "shared"), call("bb", "Bash", command="make")]
+        self.transcript(*shared)
+        self.harvest()
+        self.transcript(
+            {
+                "type": "derived-from",
+                "sessionId": fork,
+                "sessions": [
+                    {"type": "unknown", "via": "launch"},
+                    {"type": "claude_code_session", "via": "fork", "id": OWN},
+                ],
+            },
+            *(line | {"sessionId": fork} for line in shared),
+            record("user", "ccc", "only in the fork", sessionId=fork),
+            name=f"-made-up-project/{fork}.jsonl",
+        )
+        self.harvest()
+        self.transcript(*shared, record("user", "dddd", "after the fork"))  # so it changed last
+        self.harvest()
+        query = "SELECT text, session FROM passages ORDER BY text"
+        grown = self.rows(query)
+        self.assertEqual(
+            grown,
+            [("after the fork", OWN), ("make", OWN), ("only in the fork", fork), ("shared", OWN)],
+        )
+        (self.home / "gleanings.db").unlink()
+        self.harvest()
+        self.assertEqual(self.rows(query), grown)
+
+    def test_incomplete_cost_is_marked_however_it_was_loaded(self) -> None:
+        lines = [
+            record("user", "a", "text"),
+            {"type": "cost-state", "totalCostUSD": 2, "sessionId": OWN},
+            {
+                "type": "cost-state",
+                "totalCostUSD": 3,
+                "sessionId": OWN,
+                "hasUnknownModelCost": True,
+            },
+        ]
+        self.transcript(*lines[:2])
+        self.harvest()
+        query = "SELECT cost, cost_incomplete FROM sessions"
+        self.assertEqual(self.rows(query), [(2, 0)])
+        self.transcript(*lines)
+        self.transcript(record("user", "bb", "no cost here"), name=f"-moved/{OWN}.jsonl")
+        self.harvest()
+        self.assertEqual(self.rows(query), [(3, 1)])
+        (self.home / "gleanings.db").unlink()
+        self.harvest()
+        self.assertEqual(self.rows(query), [(3, 1)])
+
+    def test_session_continued_elsewhere_is_described_by_its_last_part(self) -> None:
+        self.transcript(record("user", "aaa", "later", cwd="/new"), name=f"-new/{OWN}.jsonl")
+        self.transcript(  # it ended first, though its file changed last
+            record("user", "a", "earlier", cwd="/old"),
+            {"type": "custom-title", "customTitle": "Kept", "sessionId": OWN},
+            name=f"-old/{OWN}.jsonl",
+        )
+        self.harvest()
+        self.assertEqual(
+            self.rows("SELECT project, directory, title FROM sessions"), [("-new", "/new", "Kept")]
+        )
+
+    def test_session_known_from_subagents_alone_spans_them_all(self) -> None:
+        for agent, uuid in (("x", "a"), ("y", "bbbb"), ("z", "cc")):
+            self.transcript(
+                record("user", uuid, "text", agentId=agent),
+                name=f"-made-up-project/{OWN}/subagents/agent-{agent}.jsonl",
+            )
+        self.harvest()
+        self.assertEqual(
+            self.rows("SELECT started, ended FROM sessions"),
+            [("2026-01-01T00:00:01.000Z", "2026-01-01T00:00:04.000Z")],
+        )
+
+    def test_saved_tool_output_is_not_a_transcript(self) -> None:
+        line = record("user", "a", "output that looks like a record")
+        self.transcript(line, name=f"-made-up-project/{OWN}/tool-results/b.jsonl")
+        self.harvest()
+        self.assertEqual(self.rows("SELECT * FROM messages"), [])
 
     def test_history_outlives_its_transcript(self) -> None:
         self.transcript(record("user", "a", "the first history"))
@@ -149,6 +245,15 @@ class DatabaseTest(Sandbox):
         )
         self.assertEqual(self.rows("SELECT directory FROM sessions"), [("/made/up",)])
 
+    def test_record_that_a_subagent_repeats_is_the_sessions_own(self) -> None:
+        shared = record("user", "a", "prompt")
+        self.transcript(  # first to change, as a subagent ends before its session does
+            shared | {"agentId": "z"}, name=f"-made-up-project/{OWN}/subagents/agent-z.jsonl"
+        )
+        self.transcript(shared)
+        self.harvest()
+        self.assertEqual(self.rows("SELECT agent FROM messages"), [(None,)])
+
     def test_unrecognised_lines_are_reported(self) -> None:
         self.transcript(
             record("user", "a", [{"type": "text", "text": "kept"}, {"type": "hologram"}]),
@@ -172,6 +277,43 @@ class DatabaseTest(Sandbox):
         self.assertEqual(self.rows("SELECT text FROM messages"), [("kept",)])
         self.assertEqual(self.run_command("check")[0], 0)
 
+    def test_unusable_values_cost_one_line_only(self) -> None:
+        cost = {"type": "cost-state", "sessionId": OWN}
+        half = "half \ud83d"
+        bad = {
+            "number for a time": record("user", "bb", "x", timestamp=1_767_225_600_000),
+            "list for a session": record("user", "bb", "x", sessionId=["s"]),
+            "empty session": record("user", "bb", "x", sessionId=""),
+            "no session": record("user", "bb", "x", sessionId=None),
+            "number for a uuid": record("user", "bb", "x") | {"uuid": 7},
+            "object for an agent": record("user", "bb", "x", agentId={"id": 1}),
+            "list for a version": record("user", "bb", "x", version=["1"]),
+            "object for an origin": record("user", "bb", "x", origin={"kind": {}}),
+            "invalid Unicode in a tool": call("bb", half, command="x"),
+            "number for a call": record(
+                "assistant", "bb", [{"type": "tool_use", "id": 7, "name": "x", "input": {}}]
+            ),
+            "list for a result's call": record(
+                "user", "bb", [{"type": "tool_result", "tool_use_id": ["x"]}]
+            ),
+            "title of no session": {"type": "ai-title", "aiTitle": "x", "sessionId": None},
+            "enormous cost": cost | {"totalCostUSD": 10**400},
+            "ancestor without a name": {"type": "derived-from", "sessionId": OWN, "sessions": [{}]},
+        }
+        for what, line in bad.items():
+            with self.subTest(what):
+                self.transcript(line, record("user", "a", "kept"))
+                code, _, err = self.run_command("harvest")
+                self.assertEqual((code, err.count("in an unfamiliar form")), (0, 1), err)
+                self.assertEqual(self.rows("SELECT text FROM messages"), [("kept",)])
+                shutil.rmtree(self.home)
+
+    def test_deeply_nested_line_costs_itself_only(self) -> None:
+        kept = json.dumps(record("user", "a", "kept")).encode()
+        self.write(SESSION, b"[" * 1_000_000 + b"\n" + kept)
+        self.assertEqual(self.run_command("harvest")[0], 0)
+        self.assertEqual(self.rows("SELECT text FROM messages"), [("kept",)])
+
     def test_credentials_are_not_in_the_database_file(self) -> None:
         # Put together here, so that no scanner takes this file to hold real ones.
         body = "Q7" * 40
@@ -194,10 +336,16 @@ class DatabaseTest(Sandbox):
             "SG" + "." + body[:22] + "." + body[:43],
             "eyJ" + body + ".eyJ" + body + "." + body,
             "-----BEGIN " + "RSA PRIVATE KEY-----\n" + body + "\n-----END RSA PRIVATE KEY-----",
+            "-----BEGIN "
+            + f"PGP PRIVATE KEY BLOCK-----\n{body}\n-----END PGP PRIVATE KEY BLOCK-----",
         ]
         named = [
             ("cut short: ", "-----BEGIN " + "PRIVATE KEY-----\n" + body, ". And more"),
             ("postgres://someone:", "swordfish", "@host/db"),
+            ("postgres://someone:", "sword&fish;1,'x", "@host/db"),
+            ("postgres://someone:", ";swordfish", "@host/db"),
+            ("PASSWORD=", "Zx9" * 6 + "@tail&part", " next"),
+            ('curl -d "{\\"client_secret\\": \\"', "Zx9" * 6, '\\"}"'),
             ("Authorization: Bearer ", "Zx9" * 10, ""),
             ("API_TOKEN=", "Zx9" * 6, ""),
             ('"client_secret": "', "Zx9" * 6, '"'),
@@ -247,6 +395,24 @@ class DatabaseTest(Sandbox):
         with mock.patch.object(database, "SCHEMA_VERSION", database.SCHEMA_VERSION + 1):
             self.assertIn("1 loaded", self.harvest())
         self.assertEqual(self.everything(), before)
+
+    def test_rebuild_that_is_cut_off_leaves_the_old_database(self) -> None:
+        self.transcript(record("user", "a", "text"))
+        self.harvest()
+        before = self.everything()
+        for failure in (KeyboardInterrupt, sqlite3.OperationalError):
+            with (
+                self.subTest(failure),
+                mock.patch.object(database, "SCHEMA_VERSION", database.SCHEMA_VERSION + 1),
+                mock.patch.object(database, "add_sessions", side_effect=failure),
+                contextlib.suppress(KeyboardInterrupt),
+            ):
+                self.run_command("harvest")
+            self.assertEqual(self.everything(), before)
+            self.assertEqual(
+                sorted(path.name for path in self.home.iterdir()),
+                [".lock", "archive", "gleanings.db"],
+            )
 
     def test_unusable_database_does_not_stop_the_archive(self) -> None:
         self.home.mkdir()
