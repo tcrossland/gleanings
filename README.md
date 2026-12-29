@@ -12,8 +12,8 @@ Python's standard library (and Claude Code, for summaries), and it never changes
 
 ## Use
 
-It needs macOS or Linux and Python 3.15 or later. It has been run on macOS only. With
-[uv](https://docs.astral.sh/uv/), install the `gleanings` command from this folder:
+It needs macOS or Linux and Python 3.15 or later. It is used on macOS. On Linux, only its tests are run, on Ubuntu.
+With [uv](https://docs.astral.sh/uv/), install the `gleanings` command from this folder:
 
 ```bash
 uv tool install "git+file://$PWD@main"
