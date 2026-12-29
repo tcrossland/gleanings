@@ -41,7 +41,7 @@ from gleanings.transcripts import (
 WORKERS = 6  # processes, as parsing holds the interpreter lock
 
 # Raise this when the tables, the parser or the masking change: the database is then rebuilt.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER, modified INTEGER);
 CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT, directory TEXT, branch TEXT, title TEXT,
@@ -55,7 +55,8 @@ CREATE INDEX calls_by_session ON calls (session, time);
 CREATE VIEW passages AS  -- messages and calls take their ids from one sequence
     SELECT id, session, time, text FROM messages WHERE text IS NOT NULL
     UNION ALL SELECT id, session, time, command FROM calls WHERE command IS NOT NULL;
-CREATE VIRTUAL TABLE passages_index USING fts5(text, content='passages', content_rowid='id');
+CREATE VIRTUAL TABLE passages_index USING fts5(text, content='passages', content_rowid='id',
+    tokenize='porter unicode61');  -- finds "deleted" for "delete"
 """
 
 ADD_MESSAGE = """
@@ -81,6 +82,10 @@ INSERT INTO passages_index (rowid, text) SELECT id, text FROM passages WHERE id 
 """
 
 
+class Unusable(Exception):
+    """A database that can't be searched, and why."""
+
+
 class File(NamedTuple):
     """A copy in the archive. One whose size or date has changed needs loading again."""
 
@@ -89,14 +94,35 @@ class File(NamedTuple):
     modified: int
 
 
+def connect(address: str) -> tuple[sqlite3.Connection, bool]:
+    """A connection, and whether this version of the tool made what is there."""
+    database = sqlite3.connect(address, uri=True)
+    try:
+        (version,) = database.execute("PRAGMA user_version").fetchone()
+    except sqlite3.Error:
+        database.close()
+        raise
+    return database, version == SCHEMA_VERSION
+
+
 def open_database(path: Path) -> sqlite3.Connection:
     """The database, made afresh if there is none or another version of this tool made it."""
-    database = sqlite3.connect(path)
-    if database.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+    database, current = connect(path.as_uri())
+    if not current:
         database.close()
         path.unlink()
-        database = sqlite3.connect(path)
+        database, _ = connect(path.as_uri())
         database.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;")
+    return database
+
+
+def open_to_read(path: Path) -> sqlite3.Connection:
+    if not path.exists():
+        raise Unusable(f"no database at {path}: run harvest first")
+    database, current = connect(f"{path.as_uri()}?mode=ro")
+    if not current:
+        database.close()
+        raise Unusable("another version of gleanings made the database: run harvest to rebuild it")
     return database
 
 

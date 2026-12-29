@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -12,6 +13,33 @@ from gleanings import archive, copies
 from gleanings.cli import main
 
 SESSION = "-made-up-project/11111111-1111-1111-1111-111111111111.jsonl"
+OWN = "11111111-1111-1111-1111-111111111111"
+
+
+def record(kind: str, uuid: str, content: object, **others: object) -> dict[str, object]:
+    return {
+        "type": kind,
+        "uuid": uuid,
+        "sessionId": OWN,
+        "timestamp": f"2026-01-01T00:00:{len(uuid):02}.000Z",
+        "cwd": "/made/up",
+        "gitBranch": "main",
+        "version": "9.9.9",
+        "message": {"content": content},
+    } | others
+
+
+def call(uuid: str, name: str, **given: object) -> dict[str, object]:
+    return record(
+        "assistant",
+        uuid,
+        [{"type": "tool_use", "id": f"call-{uuid}", "name": name, "input": given}],
+    )
+
+
+def result(uuid: str, of: str, failed: bool) -> dict[str, object]:
+    block = {"type": "tool_result", "tool_use_id": f"call-{of}", "is_error": failed}
+    return record("user", uuid, [block | {"content": "made-up output"}])
 
 
 def snapshot(folder: Path) -> dict[str, tuple[int, int, str]]:
@@ -45,10 +73,13 @@ class Sandbox(unittest.TestCase):
         os.utime(path, (self.clock, self.clock))
         return path
 
-    def run_command(self, command: str) -> tuple[int, str, str]:
+    def run_command(self, command: str, *others: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
+        folders = ["--home", str(self.home)]
+        if command != "search":
+            folders += ["--source", str(self.source)]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = main([command, "--source", str(self.source), "--home", str(self.home)])
+            code = main([command, *folders, *others])
         return code, out.getvalue(), err.getvalue()
 
     def harvest(self) -> str:
@@ -65,3 +96,6 @@ class Sandbox(unittest.TestCase):
 
     def copies(self) -> list[bytes]:
         return sorted(self.restored(path) for path in self.archive.rglob("*.zst"))
+
+    def transcript(self, *records: object, name: str = SESSION) -> None:
+        self.write(name, b"".join(json.dumps(item).encode() + b"\n" for item in records))

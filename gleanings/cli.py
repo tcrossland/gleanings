@@ -3,23 +3,26 @@
 harvest   copy new and changed transcripts, compressed, into an archive, and load their text
           into a database
 check     compare every transcript with its copy, byte by byte
+search    find sessions by the words in their prompts, replies and commands
 """
 
 import argparse
 import fcntl
 import os
+import sqlite3
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
-from datetime import datetime
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from datetime import date, datetime
 from pathlib import Path
 
 import gleanings
 from gleanings import archive, database
 from gleanings.outcome import Outcome
+from gleanings.search import Result, search
 
-SOURCE = Path("~/.claude/projects")
-HOME = Path("~/.local/share/gleanings")
+SOURCE = "~/.claude/projects"
+HOME = "~/.local/share/gleanings"
 
 
 class Refused(Exception):
@@ -86,19 +89,76 @@ def report(outcome: Outcome) -> int:
     return 1 if outcome.problems else 0
 
 
-COMMANDS = {"harvest": harvest, "check": check}
+def describe(result: Result) -> str:
+    home = str(Path.home())
+    place = (
+        result.directory.replace(home, "~", 1)
+        if result.directory.startswith(home)
+        else result.directory
+    )
+    heading = f"{result.day}  {result.title or '(no title)'}"
+    return "\n    ".join(line for line in (heading, place, result.extract, result.session) if line)
+
+
+def run_harvest(options: argparse.Namespace) -> int:
+    check_apart(options.source, options.home)
+    return report(harvest(options.source, options.home))
+
+
+def run_check(options: argparse.Namespace) -> int:
+    check_apart(options.source, options.home)
+    return report(check(options.source, options.home))
+
+
+def run_search(options: argparse.Namespace) -> int:
+    try:
+        with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
+            results = search(opened, " ".join(options.words), options.project, options.since)
+    except (database.Unusable, sqlite3.Error) as error:
+        raise Refused(str(error)) from error
+    print("\n\n".join(map(describe, results)) or "nothing found")
+    return 0 if results else 1
+
+
+def folder(text: str) -> Path:
+    return Path(text).expanduser().resolve()
+
+
+def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    parser = argparse.ArgumentParser(prog="gleanings", description=gleanings.__doc__)
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    def add(
+        name: str, run: Callable[[argparse.Namespace], int], about: str
+    ) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=about, description=about)
+        command.set_defaults(run=run)
+        command.add_argument("--home", type=folder, default=HOME, help=f"default: {HOME}")
+        return command
+
+    for name, run, about in (
+        ("harvest", run_harvest, "copy new and changed transcripts, and load their text"),
+        ("check", run_check, "compare every transcript with its copy"),
+    ):
+        add(name, run, about).add_argument(
+            "--source", type=folder, default=SOURCE, help=f"default: {SOURCE}"
+        )
+    finder = add("search", run_search, "find sessions by the words in them")
+    finder.add_argument("words", nargs="+", help="any of these; rarer words count for more")
+    finder.add_argument("--project", default="", help="part of the project folder's path")
+    finder.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        default=date.min,
+        metavar="YYYY-MM-DD",
+        help="leave out sessions that ended before this",
+    )
+    return parser, parser.parse_args(arguments)
 
 
 def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="gleanings", description=gleanings.__doc__)
-    parser.add_argument("command", choices=COMMANDS)
-    parser.add_argument("--source", type=Path, default=SOURCE, help=f"default: {SOURCE}")
-    parser.add_argument("--home", type=Path, default=HOME, help=f"default: {HOME}")
-    options = parser.parse_args(arguments)
-    source = options.source.expanduser().resolve()
-    home = options.home.expanduser().resolve()
+    parser, options = parse(arguments)
     try:
-        check_apart(source, home)
-        return report(COMMANDS[options.command](source, home))
+        return options.run(options)
     except Refused as error:
         parser.error(str(error))

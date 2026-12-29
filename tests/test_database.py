@@ -7,41 +7,10 @@ import sqlite3
 from unittest import mock
 
 from gleanings import database
-from tests.support import SESSION, Sandbox
-
-OWN = "11111111-1111-1111-1111-111111111111"
-
-
-def record(kind: str, uuid: str, content: object, **others: object) -> dict[str, object]:
-    return {
-        "type": kind,
-        "uuid": uuid,
-        "sessionId": OWN,
-        "timestamp": f"2026-01-01T00:00:{len(uuid):02}.000Z",
-        "cwd": "/made/up",
-        "gitBranch": "main",
-        "version": "9.9.9",
-        "message": {"content": content},
-    } | others
-
-
-def call(uuid: str, name: str, **given: object) -> dict[str, object]:
-    return record(
-        "assistant",
-        uuid,
-        [{"type": "tool_use", "id": f"call-{uuid}", "name": name, "input": given}],
-    )
-
-
-def result(uuid: str, of: str, failed: bool) -> dict[str, object]:
-    block = {"type": "tool_result", "tool_use_id": f"call-{of}", "is_error": failed}
-    return record("user", uuid, [block | {"content": "made-up output"}])
+from tests.support import OWN, SESSION, Sandbox, call, record, result
 
 
 class DatabaseTest(Sandbox):
-    def transcript(self, *records: object, name: str = SESSION) -> None:
-        self.write(name, b"".join(json.dumps(item).encode() + b"\n" for item in records))
-
     def rows(self, query: str) -> list[tuple]:
         with contextlib.closing(sqlite3.connect(self.home / "gleanings.db")) as connection:
             return connection.execute(query).fetchall()

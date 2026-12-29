@@ -9,7 +9,7 @@ puts their text in a database. It needs nothing but Python's standard library, a
 
 **If you use Claude Code in a terminal, run `harvest` now,** and at least once in every 30 days after that.
 
-A search command and summaries are planned: see [the brief](docs/brief.md).
+Summaries are planned: see [the brief](docs/brief.md).
 
 ## Use
 
@@ -40,6 +40,18 @@ with the date in its name. Nothing is ever deleted from the archive.
 
 **The archive is private.** Transcripts hold whatever Claude read or ran, passwords and keys included, and the archive
 holds exact copies. Only your user account can read it, but it isn't encrypted.
+
+## Search
+
+```bash
+python3.15 -m gleanings search walrus census --project zoo --since 2026-01-01
+```
+
+This lists up to ten sessions, best match first, with the date, title, directory, a matching extract and the session's
+id. It looks for any of the words, in any form (`delete` also finds `deleted`), and rarer words count for more. A whole
+question works too. It can only find words that were used, so if a search fails, try another name for the thing.
+
+`--project` takes part of a project's path, and `--since` leaves out sessions that ended before a date.
 
 ## Query the database
 
