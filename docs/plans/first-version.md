@@ -1,6 +1,6 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 2 of 3
+**Status:** in progress — Stage 3 of 3, not started
 <!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
 
 ## Goal
@@ -81,7 +81,7 @@ settings. A transcript is deleted once it is older than both that and `cleanupPe
 sessions that the Code tab still lists, it needs Claude Desktop v4.16336.0 or later (Claude Code documentation, read
 2026-12-29). `check` should pass immediately before the setting is added.
 
-## Stage 2 — Database and search   [current]
+## Stage 2 — Database and search   [done 2026-12-29]
 
 **Model:** Sonnet 5.6. The design is settled, and a mistake can be repaired by rebuilding. Move up to Opus 5.6 if the
 masking test below fails twice. A judgement, not a measured run.
@@ -276,6 +276,16 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29, Stage 2 — of 568 links from a session to an ancestor's ancestor, 58 aren't in its own `derived-from`
   record. None of those share records: in both groups of three sessions that do, the later forks list all before them.
 - 2026-12-29, Stage 2 — checks run on d47130a: `python3.15 -m unittest`, 71 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29 — review: thorough, f5c8eaa..dcb4b57, 544 s, 80,180 tokens, 0 Critical, 1 Warning, 3 Suggestions. The
+  reviewer did the bug hunt itself. All were then fixed or stated in the code, and checked by the author.
+  - Warning · gleanings/masking.py · a cut-short key on one line was no longer masked
+  - Suggestion · gleanings/masking.py · keys nested in header lines took quadratic time
+  - Suggestion · gleanings/masking.py · a URL password hid what followed the URL in JSON
+  - Suggestion · gleanings/database.py · a description can still depend on load order in rare cases
+- 2026-12-29, Stage 2 — after those fixes, the 68,976 texts were again each masked in under 0.05 seconds. A rebuild of
+  3,075 real transcripts took 22 seconds and lost nothing. Nine of the ten questions pass, and 94% of the titles.
+- 2026-12-29, Stage 2 — checks run on dfcd9b0: `python3.15 -m unittest`, 72 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
