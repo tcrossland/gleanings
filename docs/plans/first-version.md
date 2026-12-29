@@ -184,6 +184,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - Suggestion · gleanings.py · named pipes and similar were left out in silence
   - Suggestion · gleanings.py · a symlink inside the archive could lead into the source
   - Suggestion · gleanings.py · an unwritable `--home` ended in a traceback
+- 2026-12-29, Stage 1 — checks run on adba6d3: `python3.15 -m unittest`, 31 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
 
