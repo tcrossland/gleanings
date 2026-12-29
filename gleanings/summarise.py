@@ -22,6 +22,11 @@ from gleanings.summaries import (
 
 WORKERS = 4  # requests at a time
 
+# In a trial on 2026-12-29, the better model's summaries of the seven sessions longer than this were
+# each better than the default's. Of eight that were a little shorter, five were about as good.
+VERY_LONG = 500_000  # characters
+DEFAULT, BETTER = "claude-haiku-5-5", "claude-sonnet-5-6"
+
 INSTRUCTIONS = """\
 You summarise past sessions of Claude Code, a coding assistant, so that the person who ran them can
 later tell what each was for and how it ended.
@@ -148,6 +153,11 @@ def plan(
 
 def estimate(model: str, sessions: Sequence[Session]) -> float:
     return sum(claude.estimate(model, len(session.text)) for session in sessions)
+
+
+def better_apart(model: str, sessions: Sequence[Session]) -> tuple[Session, ...]:
+    """The sessions so long that another model is worth its price, if the default was chosen."""
+    return tuple(one for one in sessions if model == DEFAULT and len(one.text) > VERY_LONG)
 
 
 def items(text: str) -> tuple[str, ...]:

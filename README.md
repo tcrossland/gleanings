@@ -92,11 +92,20 @@ that date it costs 20 times as much, or 4 times when the text sent for a session
 without `--yes` to see the estimate for either model.
 
 Haiku can also leave large pieces of work out of a very long session. On 2026-12-29 Sonnet's summaries of the seven
-longest sessions tried, all over 500,000 characters, were each better than Haiku's.
+longest sessions tried, all over 500,000 characters, were each better than Haiku's. Without `--yes`, `summarise` lists any sessions that long, with what Sonnet would cost
+for them.
 
 Each summary is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through
-them too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its
-file first.
+them too. A session that already has one is skipped, unless it has changed since. To have one written again, give the
+session's id and `--again`, with another `--model` if you like:
+
+```bash
+gleanings summarise 11111111-1111-1111-1111-111111111111 --again --model claude-sonnet-5-6
+```
+
+This too only gives the cost until you add `--yes`. The new summary replaces the old one, which is kept if the new one
+fails. A model may refuse a session, for example one about security research, and the request may still be charged.
+Nothing is tried a second time unless you run the command again.
 
 ## List summaries
 

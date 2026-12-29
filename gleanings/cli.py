@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import closing, contextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -26,7 +26,16 @@ from gleanings.listing import describe_all, list_summaries
 from gleanings.outcome import Outcome, shorten, visible
 from gleanings.search import Result, names, one_line, search
 from gleanings.summaries import Summary, as_text
-from gleanings.summarise import Session, estimate, plan, summarise_all
+from gleanings.summarise import (
+    BETTER,
+    DEFAULT,
+    VERY_LONG,
+    Session,
+    better_apart,
+    estimate,
+    plan,
+    summarise_all,
+)
 
 SOURCE = "~/.claude/projects"
 HOME = "~/.local/share/gleanings"
@@ -138,7 +147,41 @@ def dollars(amount: float) -> str:
     return f"${amount:.2f}" if amount >= 0.01 else "less than $0.01"
 
 
+def proposal(sessions: Sequence[Session], replaced: Sequence[Summary], model: str) -> str:
+    """What going ahead would send, replace and cost."""
+    sent = (
+        f"This would send the masked text of {len(sessions)} session(s) to Anthropic, "
+        f"for {model} to summarise."
+    )
+    writers = ", ".join(sorted({one.model for one in replaced}))
+    replacing = (
+        f"Up-to-date summaries it would replace: {len(replaced)}, by {writers}. "
+        "An old one is kept if its new one fails."
+    )
+    cost = (
+        f"Estimated cost: {dollars(estimate(model, sessions))}, at list prices read on "
+        f"{claude.PRICES_READ}. A request that is refused or fails may still be charged."
+    )
+    apart = better_apart(model, sessions)
+    better = (
+        f"Sessions over {VERY_LONG:,} characters, where {BETTER} did better in a trial: "
+        f"{len(apart)}. To use it there, at about {dollars(estimate(BETTER, apart))}, first run "
+        f"these ids on their own with --model {BETTER}{' --again' if replaced else ''}:"
+    )
+    return "\n".join(
+        (
+            sent,
+            *([replacing] if replaced else []),
+            cost,
+            *([better, *(f"    {one.id}" for one in apart)] if apart else []),
+            "Nothing has been sent. Add --yes to go ahead.",
+        )
+    )
+
+
 def run_summarise(options: argparse.Namespace) -> int:
+    if options.again and not options.sessions:  # a second try would pay for every one again
+        raise Refused("--again needs the ids of the sessions to summarise again")
     if not (options.sessions or options.project or options.since > date.min):
         raise Refused("say which sessions: give their ids, --project or --since")
     if options.source.exists():  # sessions can still be summarised once their transcripts have gone
@@ -153,28 +196,28 @@ def run_summarise(options: argparse.Namespace) -> int:
         raise Refused(f"no such session among those chosen: {', '.join(planned.unknown)}")
     for line in planned.unread:
         print(visible(line), file=sys.stderr)
+    current, redone = ((), planned.current) if options.again else (planned.current, ())
+    needed = (*planned.needed, *(session for session, _ in redone))
     if options.sessions:
-        for session, summary in planned.current:
+        for session, summary in current:
             show(session, summary)
     already = Counter(
-        {"already up to date": len(planned.current), "with nothing to summarise": planned.empty}
+        {"already up to date": len(current), "with nothing to summarise": planned.empty}
     )
-    if not planned.needed:
+    if not needed:
         return report(Outcome(already))
     if not options.yes:
-        cost = dollars(estimate(options.model, planned.needed))
-        print(
-            f"This would send the masked text of {len(planned.needed)} session(s) to Anthropic, "
-            f"for {options.model} to summarise.\nEstimated cost: {cost}, at list prices read on "
-            f"{claude.PRICES_READ}.\nNothing has been sent. Add --yes to go ahead."
-        )
+        print(proposal(needed, [summary for _, summary in redone], options.model))
         return report(Outcome(already)) if already.total() else 0
     if not shutil.which(claude.COMMAND):
         raise Refused(f"the {claude.COMMAND} command isn't installed, or isn't on the PATH")
-    return report(Outcome(already) + send(planned.needed, copies, path, options.model))
+    replaced = {session.id for session, _ in redone}
+    return report(Outcome(already) + send(needed, replaced, copies, path, options.model))
 
 
-def send(sessions: tuple[Session, ...], copies: Path, path: Path, model: str) -> Outcome:
+def send(
+    sessions: tuple[Session, ...], replaced: Collection[str], copies: Path, path: Path, model: str
+) -> Outcome:
     """Summarise sessions, show each summary as it comes, and load them into the database."""
     os.umask(0o077)
     costs, problems = [], []
@@ -185,7 +228,8 @@ def send(sessions: tuple[Session, ...], copies: Path, path: Path, model: str) ->
                 show(result.session, result.summary)
             else:
                 problem = one_line(result.problem)
-                problems.append(f"not summarised: {result.session.id}: {problem}")
+                kept = "; its old summary is kept" if result.session.id in replaced else ""
+                problems.append(f"not summarised: {result.session.id}: {problem}{kept}")
     known = [cost for cost in costs if cost is not None]
     uncounted = len(costs) - len(known)
     but = f", not counting {uncounted} session(s) whose cost isn't known" if uncounted else ""
@@ -255,9 +299,14 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     writer.add_argument("sessions", nargs="*", metavar="session", help="a session's id")
     writer.add_argument("--yes", action="store_true", help="go ahead: send the text")
     writer.add_argument(
+        "--again",
+        action="store_true",
+        help="replace the summaries of the sessions given, even if they are up to date",
+    )
+    writer.add_argument(
         "--model",
         choices=claude.PRICES,
-        default=next(iter(claude.PRICES)),
+        default=DEFAULT,
         help="default: %(default)s",
     )
     lister = add("list", run_list, "list the summaries that sessions already have, by project")

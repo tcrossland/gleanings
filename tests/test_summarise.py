@@ -11,7 +11,7 @@ import unittest
 from contextlib import closing
 from unittest import mock
 
-from gleanings import claude
+from gleanings import claude, summarise
 from gleanings.summaries import Summary, fingerprint
 from gleanings.summarise import Session, accept, items
 from tests.support import OWN, SESSION, Sandbox, record, snapshot
@@ -188,6 +188,64 @@ class SummariseTest(Sandbox):
         self.assertIn("Count walruses", self.summarise(OWN, "--yes"))
         self.assertIn("1 already up to date", self.summarise("--project", "made", "--yes"))
         self.assertEqual(len(self.runs()), 1)
+
+    def test_again_replaces_a_summary_that_is_up_to_date(self) -> None:
+        self.summarise(OWN, "--yes")
+        self.replies(walrus=reply(answer(decisions="- Use tusks")))
+        self.summarise(OWN, "--again", "--model", "claude-sonnet-5-6", "--yes")
+        self.assertEqual(len(self.runs()), 2)
+        self.assertEqual(
+            self.rows("SELECT model, out_of_date FROM summaries"), [("claude-sonnet-5-6", 0)]
+        )
+        self.assertIn("nothing found", self.run_command("search", "pens")[1])
+        self.assertIn("Use tusks", self.run_command("search", "tusks")[1])
+        self.assertEqual(len(list(self.archive.rglob("*.summary.json*"))), 1)
+
+    def test_again_without_yes_says_what_it_would_replace(self) -> None:
+        self.summarise(OWN, "--yes")
+        self.add_other()
+        before = snapshot(self.home)
+        out = self.summarise(OWN, OTHER, "--again", "--model", "claude-sonnet-5-6")
+        self.assertIn("2 session(s)", out)
+        self.assertIn("summaries it would replace: 1, by claude-haiku-5-5.", out)
+        self.assertIn("may still be charged", out)
+        self.assertNotIn("already up to date", out)
+        self.assertEqual(len(self.runs()), 1)
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_again_keeps_the_old_summary_if_the_new_one_fails(self) -> None:
+        self.summarise(OWN, "--yes")
+        self.add_other()
+        before = self.rows("SELECT * FROM summaries")
+        self.replies(walrus=reply("can't help", failed=True), toaster=reply("BANANA"))
+        code, _, err = self.run_command("summarise", OWN, OTHER, "--again", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{OWN}: can't help; its old summary is kept\n", err)
+        self.assertNotIn("wrong form; its old", err)
+        self.assertEqual(self.rows("SELECT * FROM summaries"), before)
+        self.assertEqual(len(self.runs()), 3)  # each was sent once more, and no more than that
+
+    def test_again_needs_ids(self) -> None:
+        self.summarise(OWN, "--yes")
+        with self.assertRaises(SystemExit):
+            self.run_command("summarise", "--project", "made", "--again", "--yes")
+        self.assertEqual(len(self.runs()), 1)
+
+    def test_better_model_is_suggested_for_very_long_sessions(self) -> None:
+        self.add_other()
+        length = len("USER: a toaster")
+        for limit, model, suggested in (
+            (length - 1, "claude-haiku-5-5", True),
+            (length, "claude-haiku-5-5", False),
+            (length - 1, "claude-sonnet-5-6", False),
+        ):
+            with (
+                self.subTest(limit=limit, model=model),
+                mock.patch.object(summarise, "VERY_LONG", limit),
+            ):
+                out = self.summarise(OTHER, "--model", model)
+                self.assertEqual(f"\n    {OTHER}\n" in out, suggested)
+                self.assertEqual("with --model claude-sonnet-5-6:" in out, suggested)
 
     def test_summary_that_was_never_loaded_is_not_paid_for_again(self) -> None:
         self.summarise(OWN, "--yes")
@@ -450,6 +508,9 @@ class EstimateTest(unittest.TestCase):
     def test_long_texts_cost_more_a_token(self) -> None:
         short, long = (claude.estimate("claude-haiku-5-5", n) for n in (200_000, 400_000))
         self.assertGreater(long, short * 5)
+
+    def test_models_named_have_prices(self) -> None:
+        self.assertLessEqual({summarise.DEFAULT, summarise.BETTER}, claude.PRICES.keys())
 
     def test_every_price_is_a_model_id(self) -> None:
         for model in claude.PRICES:

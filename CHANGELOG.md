@@ -11,5 +11,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `harvest` loads prompts, replies and commands into a SQLite database, `gleanings.db`, with credentials masked.
 - `search` finds sessions by the words in them, with `--project` and `--since`.
 - `summarise` has a Claude model summarise sessions. It shows the estimated cost, and sends nothing without `--yes`.
+- `summarise --again` replaces the summaries of the sessions given, with another model if you choose one.
+- `summarise` lists sessions over 500,000 characters, and what Claude Sonnet 5.6 would cost for them.
 - `list` prints saved summaries by project, with `--project`, `--since`, `--until` and `--full`.
 - Each new summary has a headline, which `list`, `search` and `summarise` show above the session's title.
