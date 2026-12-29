@@ -1,6 +1,6 @@
 # Plan: compare Haiku with Sonnet for summaries   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3, waiting for a decision that the rule leaves open
+**Status:** done (2026-12-29)
 
 ## Goal
 
@@ -63,7 +63,7 @@ Model: Opus 5.6, as this turns on judgement over long texts.
   - a large piece of work that is missing
   - an item under "left undone" that wasn't open
 
-## Stage 3 — Decide   [current]
+## Stage 3 — Decide   [done]
 
 Model: Sonnet 5.6 is enough, as the rule is set here and a change of default is small.
 
@@ -78,9 +78,9 @@ A summary has a serious fault if its outcome or a decision is wrong or invented,
 "Left undone" doesn't decide it, but the README's warning about that list is updated if either model does better or worse
 than it says.
 
-- [ ] Record the scores, the cost and the decision here, without naming a session or project
-- [ ] Change the default, tests, README and changelog if the rule says so
-- [ ] Ask the user whether to delete the trial homes, which hold private text
+- [x] Record the scores, the cost and the decision here, without naming a session or project
+- [x] Change the default, tests, README and changelog if the rule says so. It doesn't; only the README's warning changed
+- [x] Ask the user whether to delete the trial homes, which hold private text
 - Acceptance: the backlog item is closed, and the decision follows from the table.
 
 ### Results
@@ -136,5 +136,9 @@ Sonnet's first.
 - 2026-12-29 — use the same ten sessions as the first trial — because their lengths are spread out, and their present
   summaries have already been read against them. Ten can show a large difference, not a small one, and only a large one
   would justify about twelve times the cost.
+- 2026-12-29 — keep Haiku 5.5 as the default. The user decided, as the rule turned on two borderline faults that should
+  have been settled before the key was opened — because neither of those faults would seriously mislead a reader, and the
+  user put a Haiku summary first for both sessions over 100,000 tokens. Against it: all of Haiku's clear faults are in
+  the three longest sessions, and Sonnet had none.
 
 ## Corrections

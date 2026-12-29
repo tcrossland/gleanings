@@ -70,8 +70,12 @@ and replies as they are in the database, with known kinds of credential masked. 
 output and subagents' text aren't sent.
 
 A summary gives the goal, the outcome, the decisions made and what was left undone. It is written by a model, so check
-anything that matters against the session. The list of what was left undone is the least reliable part, and can include
-things that were finished. `--model` chooses another model.
+anything that matters against the session.
+
+The list of what was left undone is the least reliable part. In a trial on ten sessions on 2026-12-29, about a quarter of
+the items listed by Claude Haiku 5.5, the default, weren't open. Claude Sonnet 5.6 made no such mistake, but listed
+nothing for three sessions that did have something open, and costs about twelve times as much. Choose it with
+`--model claude-sonnet-5-6`.
 
 Each one is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through them
 too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its
