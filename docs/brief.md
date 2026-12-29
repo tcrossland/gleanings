@@ -29,6 +29,7 @@ outside Python's standard library.
 | `search <text>` | Full-text search over the text and summaries, with `--project` and `--since` filters |
 | `check` | Lists transcripts with no good copy: missing, changed since, or damaged |
 | `summarise <session>` | Writes a summary of one session, or of those matching `--project` and `--since` |
+| `list` | Prints the summaries already written, by project, with `--project`, `--since` and `--until` filters |
 
 Anything else is a query: the database opens in plain `sqlite3`, and its tables are documented in
 `gleanings/database.py`.

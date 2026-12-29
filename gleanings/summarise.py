@@ -11,11 +11,11 @@ from typing import NamedTuple
 from gleanings import claude
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
-    SUFFIX,
     Summary,
     conversation,
     fingerprint,
     place,
+    problems_with,
     read_all,
     store,
 )
@@ -133,8 +133,7 @@ def plan(
         else:
             needed.append(session)
     unknown = tuple(id_ for id_ in ids if id_ not in seen)
-    names = [f"/{session.id}{SUFFIX}: " for session in needed]
-    unread = tuple(line for line in problems if any(name in line for name in names))
+    unread = problems_with((session.id for session in needed), problems)
     return Plan(tuple(needed), tuple(current), empty, unknown, unread)
 
 

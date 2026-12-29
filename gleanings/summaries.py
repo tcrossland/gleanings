@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -114,3 +115,9 @@ def read_all(archive: Path) -> tuple[list[Summary], tuple[str, ...]]:
     # There are two when a session's project has changed since the first was made.
     latest = {one.session: one for one in sorted(summaries, key=lambda one: one.created)}
     return list(latest.values()), tuple(problems)
+
+
+def problems_with(sessions: Iterable[str], problems: tuple[str, ...]) -> tuple[str, ...]:
+    """Those of the lines from read_all that are about the summaries of some sessions."""
+    names = [f"/{session}{SUFFIX}: " for session in sessions]
+    return tuple(line for line in problems if any(name in line for name in names))

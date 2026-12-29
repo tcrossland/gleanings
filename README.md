@@ -29,7 +29,7 @@ compares every transcript with its copy, byte by byte, and lists any that aren't
 when there are none. A session in use is listed as "grown since harvest".
 
 `--source` and `--home` change where transcripts are read from and where the archive goes. If you use them, give the
-same ones to `check` and `summarise`, and the same `--home` to `search`.
+same ones to `check` and `summarise`, and the same `--home` to `search` and `list`.
 
 ## What is kept
 
@@ -76,6 +76,32 @@ things that were finished. `--model` chooses another model.
 Each one is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through them
 too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its
 file first.
+
+## List summaries
+
+```bash
+python3.15 -m gleanings list --project zoo --since 2026-01-01 --until 2026-01-31
+```
+
+prints the summaries that sessions already have, grouped by project, oldest first, and says how many matching sessions
+have none. It sends nothing. Each entry gives the goal, the outcome, and how many decisions and unfinished things there
+are:
+
+```text
+~/src/zoo: 1 summary, 2026-01-14
+
+2026-01-14  Count the walruses
+    11111111-1111-1111-1111-111111111111
+    Goal: Count the walruses and record the number.
+    Outcome: There are forty, now recorded in census.csv.
+    Decisions: 2, left undone: 1
+
+1 summary. Every matching session has one.
+```
+
+`--full` lists the decisions and what was left undone. `--project`, `--since` and `--until` are optional. Both dates go
+by the day a session ended, in UTC, which is also the date shown; `search` shows the day it started. Sessions run in a
+Git worktree under `.claude/worktrees` are listed with the project it belongs to.
 
 ## Query the database
 

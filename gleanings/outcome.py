@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -21,3 +22,9 @@ class Outcome:
 def visible(text: str) -> str:
     """Text without the control characters that a terminal would obey."""
     return "".join(c if c.isprintable() else " " for c in text)
+
+
+def shorten(folder: str) -> str:
+    """A folder's path, with ~ for the home folder."""
+    home = str(Path.home())
+    return folder.replace(home, "~", 1) if folder.startswith(home) else folder

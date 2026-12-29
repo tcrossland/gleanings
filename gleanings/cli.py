@@ -5,6 +5,7 @@ harvest   copy new and changed transcripts, compressed, into an archive, and loa
 check     compare every transcript with its copy, byte by byte
 search    find sessions by the words in their prompts, replies, commands and summaries
 summarise write a summary of a session with a Claude model, which costs money
+list      list the summaries that sessions already have, by project
 """
 
 import argparse
@@ -21,13 +22,15 @@ from pathlib import Path
 
 import gleanings
 from gleanings import archive, claude, database
-from gleanings.outcome import Outcome, visible
+from gleanings.listing import describe_all, list_summaries
+from gleanings.outcome import Outcome, shorten, visible
 from gleanings.search import Result, one_line, search
 from gleanings.summaries import Summary, as_text
 from gleanings.summarise import Session, estimate, plan, summarise_all
 
 SOURCE = "~/.claude/projects"
 HOME = "~/.local/share/gleanings"
+NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 
 
 class Refused(Exception):
@@ -95,12 +98,7 @@ def report(outcome: Outcome) -> int:
 
 
 def describe(result: Result) -> str:
-    home = str(Path.home())
-    place = (
-        result.directory.replace(home, "~", 1)
-        if result.directory.startswith(home)
-        else result.directory
-    )
+    place = shorten(result.directory)
     heading = f"{result.day}  {result.title or '(no title)'}"
     return "\n    ".join(line for line in (heading, place, result.extract, result.session) if line)
 
@@ -198,6 +196,31 @@ def send(sessions: tuple[Session, ...], copies: Path, path: Path, model: str) ->
         return done + Outcome(notes=(f"{error}, so the next one will load the summaries",))
 
 
+def print_long(text: str) -> None:
+    """Print something long, which may go to a pager or head that stops reading early."""
+    try:
+        print(text, flush=True)
+    except BrokenPipeError:  # leave nothing to be written on exit, which would fail again
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
+def run_list(options: argparse.Namespace) -> int:
+    copies = (options.home / "archive").resolve()
+    try:
+        with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
+            listing = list_summaries(opened, copies, options.project, options.since, options.until)
+    except (database.Unusable, sqlite3.Error) as error:
+        raise Refused(str(error)) from error
+    for line in listing.unread:
+        print(visible(line), file=sys.stderr)
+    if not (listing.projects or listing.missing or listing.empty):
+        print("nothing found")
+        return 1
+    columns = shutil.get_terminal_size((WIDEST, 24)).columns
+    print_long(describe_all(listing, options.full, max(NARROWEST, min(columns, WIDEST))))
+    return 0 if listing.projects and not listing.unread else 1
+
+
 def folder(text: str) -> Path:
     return Path(text).expanduser().resolve()
 
@@ -232,6 +255,10 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         default=next(iter(claude.PRICES)),
         help="default: %(default)s",
     )
+    lister = add("list", run_list, "list the summaries that sessions already have, by project")
+    lister.add_argument(
+        "--full", action="store_true", help="list decisions and what was left undone, too"
+    )
     for command in (copier, checker, writer):
         command.add_argument(
             "--source",
@@ -239,7 +266,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
             default=SOURCE,
             help=f"where the transcripts are; default: {SOURCE}",
         )
-    for command in (finder, writer):
+    for command in (finder, writer, lister):
         command.add_argument("--project", default="", help="part of the project folder's path")
         command.add_argument(
             "--since",
@@ -248,6 +275,13 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
             metavar="YYYY-MM-DD",
             help="leave out sessions that ended before this",
         )
+    lister.add_argument(
+        "--until",
+        type=date.fromisoformat,
+        default=date.max,
+        metavar="YYYY-MM-DD",
+        help="leave out sessions that ended after this",
+    )
     return parser, parser.parse_args(arguments)
 
 
