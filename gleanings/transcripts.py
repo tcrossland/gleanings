@@ -37,6 +37,7 @@ IGNORED_RECORDS = frozenset(
         "last-prompt",
         "launched",
         "mode",
+        "permission-mode",
         "pr-link",
         "queue-operation",
         "relocated",
@@ -246,11 +247,12 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
     failures: dict[str, bool] = {}
     facts: dict[str, dict[str, Any]] = {}  # by session, a later line's replacing an earlier one's
     ancestors: list[tuple[str, str]] = []
-    unfamiliar: Counter[str] = Counter()
-    version = "unknown"
+    unfamiliar: list[tuple[str, str | None]] = []  # with the version last seen before each
+    versions: list[str] = []
     for line in map(parse_line, lines):
-        version = line.facts.get("version") or version
-        unfamiliar.update(f"{what}, Claude Code {version}" for what in line.unfamiliar)
+        if version := line.facts.get("version"):
+            versions.append(version)
+        unfamiliar += [(what, versions[-1] if versions else None) for what in line.unfamiliar]
         if line.message:
             messages.append(line.message)
         calls += line.calls
@@ -258,12 +260,13 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
         failures |= line.failures
         if line.session:
             facts[line.session] = facts.get(line.session, {}) | line.facts
+    first = versions[0] if versions else "unknown"  # for lines that come before any version
     return Transcript(
         tuple(messages),
         tuple(call._replace(failed=failures.get(call.call)) for call in calls),
         summarise_sessions(messages, facts, project),
         tuple(ancestors),
-        unfamiliar,
+        Counter(f"{what}, Claude Code {version or first}" for what, version in unfamiliar),
     )
 
 

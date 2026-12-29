@@ -307,6 +307,30 @@ class DatabaseTest(Sandbox):
         self.assertEqual(self.rows("SELECT text FROM messages"), [("kept",)])
         self.assertEqual(self.run_command("check")[0], 0)
 
+    def test_version_of_something_unfamiliar(self) -> None:
+        strange = {"type": "invented"}
+        old, new = (record("user", uuid, "x", version=v) for uuid, v in (("a", "1"), ("bb", "2")))
+        for lines, expected in (
+            ((strange, old, new), {"1": 1}),  # the first to be seen, if none came before
+            ((strange, old, strange, new, strange), {"1": 2, "2": 1}),
+            ((strange,), {"unknown": 1}),
+        ):
+            with self.subTest(expected):
+                self.transcript(*lines)
+                err = self.run_command("harvest")[2]
+                for version, times in expected.items():
+                    self.assertIn(f'record type "invented", Claude Code {version}: {times}\n', err)
+                self.assertEqual(err.count("invented"), len(expected))
+                shutil.rmtree(self.home)
+
+    def test_settings_of_a_session_are_passed_over(self) -> None:
+        self.transcript(
+            {"type": "permission-mode", "permissionMode": "auto", "sessionId": OWN},
+            record("user", "a", "kept"),
+        )
+        self.assertEqual(self.run_command("harvest")[2], "")
+        self.assertEqual(self.rows("SELECT text FROM messages"), [("kept",)])
+
     def test_unusable_values_cost_one_line_only(self) -> None:
         cost = {"type": "cost-state", "sessionId": OWN}
         half = "half \ud83d"
