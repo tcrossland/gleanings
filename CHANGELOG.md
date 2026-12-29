@@ -6,6 +6,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ### Added
 
+- `status`, or `gleanings` alone, says when the last harvest was, what isn't archived, and how many sessions have a summary.
 - `search` and `summarise` take `--until`, as `ls` does.
 - `--since` and `--until` also take `today`, `yesterday`, `7d` or `2w`.
 - In a terminal, names and headings are in bold, and the words that `search` matched in red. `NO_COLOR=1` turns it off.

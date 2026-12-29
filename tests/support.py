@@ -81,7 +81,7 @@ class Sandbox(unittest.TestCase):
 
     def with_folders(self, command: str, *others: str) -> list[str]:
         folders = ["--home", str(self.home)]
-        if command in ("harvest", "check", "summarise"):
+        if command in ("harvest", "check", "summarise", "status"):
             folders += ["--source", str(self.source)]
         return [command, *folders, *others]
 

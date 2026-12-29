@@ -466,7 +466,7 @@ class DatabaseTest(Sandbox):
             self.assertEqual(self.everything(), before)
             self.assertEqual(
                 sorted(path.name for path in self.home.iterdir()),
-                [".lock", "archive", "gleanings.db"],
+                [".lock", "archive", "gleanings.db", "last-harvest"],
             )
 
     def test_what_is_left_of_a_rebuild_is_replaced_or_reported(self) -> None:

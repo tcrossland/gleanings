@@ -7,12 +7,24 @@ import os
 import stat
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
-from gleanings.copies import Damaged, compare, copy_file, verify
+from gleanings.copies import Damaged, compare, copy_file, is_current, verify
 from gleanings.outcome import Outcome
 
 WORKERS = 6  # threads are enough: compressing and hashing both release the interpreter lock
+
+
+class Waiting(NamedTuple):
+    """What the next harvest would copy."""
+
+    files: int  # everything found
+    new: int  # files with no copy
+    changed: int  # files whose copy is out of date, or damaged where that shows
+    oldest: datetime | None  # when the one left longest was last changed
+    problems: tuple[str, ...]  # a line for each thing that couldn't be checked
 
 
 def find_files(root: Path) -> tuple[list[Path], list[str]]:
@@ -66,6 +78,24 @@ def harvest(source: Path, archive: Path, stamp: str) -> Outcome:
         results = list(pool.map(attempt, files))
     problems += [problem for _, problem in results if problem]
     return Outcome(Counter(result for result, _ in results), tuple(problems))
+
+
+def find_waiting(source: Path, archive: Path) -> Waiting:
+    """What harvest would copy, by the test that it skips files with. Nothing is written."""
+    files, problems = find_files(source)
+    new, changed = [], []
+    for name in files:
+        copy = copy_path(archive, name)
+        try:
+            with (source / name).open("rb") as file:  # as harvest does, or it couldn't copy it
+                found = os.fstat(file.fileno())
+            if not is_current(copy, found):
+                (changed if copy.exists() else new).append(found.st_mtime)
+        except OSError as error:
+            problems.append(f"unreadable ({error.strerror}): {name}")
+    times = [*new, *changed]
+    oldest = datetime.fromtimestamp(min(times), UTC) if times else None
+    return Waiting(len(files), len(new), len(changed), oldest, tuple(problems))
 
 
 def check(source: Path, archive: Path) -> Outcome:

@@ -7,6 +7,8 @@ search    find sessions by the words in their prompts, replies, commands and sum
 summarise write a summary of a session with a Claude model, which costs money
 ls        list sessions, one line for each, or their summaries by project (list is the same)
 show      print one session in full, and the command that resumes it
+status    say when the last harvest was, what isn't archived, and how many sessions have a summary;
+          also what runs when no command is given
 """
 
 import argparse
@@ -29,6 +31,14 @@ from gleanings.outcome import Outcome, Style, dollars, shorten, style_for, style
 from gleanings.search import Result, names, one_line, search
 from gleanings.selection import as_day
 from gleanings.showing import describe_session, find_session
+from gleanings.status import (
+    Summarised,
+    count_summaries,
+    describe_harvest,
+    describe_status,
+    last_harvest,
+    record_harvest,
+)
 from gleanings.summaries import Summary, as_text
 from gleanings.summarise import (
     BETTER,
@@ -88,7 +98,17 @@ def harvest(source: Path, home: Path) -> Outcome:
     copies = (home / "archive").resolve()
     with sole_use(home):
         copied = archive.harvest(source, copies, f"{datetime.now():%Y%m%dT%H%M%S}")
-        return or_nothing_found(copied, source) + database.update(copies, home / "gleanings.db")
+        recorded = record(home) if copied.counts.total() else Outcome()
+        updated = database.update(copies, home / "gleanings.db")
+        return or_nothing_found(copied, source) + recorded + updated
+
+
+def record(home: Path) -> Outcome:
+    try:
+        record_harvest(home, datetime.now(UTC))
+    except OSError as error:
+        return Outcome(problems=(f"the time of this harvest wasn't recorded: {error.strerror}",))
+    return Outcome()
 
 
 def check(source: Path, home: Path) -> Outcome:
@@ -338,6 +358,42 @@ def run_show(options: argparse.Namespace) -> int:
     return 1 if record.unread else 0
 
 
+def read_last_harvest(home: Path) -> tuple[datetime | None, tuple[str, ...]]:
+    """When the last harvest was, and a line if that couldn't be read."""
+    try:
+        return last_harvest(home), ()
+    except OSError as error:
+        return None, (f"the time of the last harvest can't be read: {error.strerror}",)
+
+
+def read_summaries(home: Path) -> tuple[Summarised | None, tuple[str, ...]]:
+    """How many sessions have a summary, and a line for each thing that couldn't be read."""
+    path = home / "gleanings.db"
+    if not path.exists():  # as before the first harvest
+        return None, ()
+    try:
+        with closing(database.open_to_read(path)) as opened:
+            listing = list_summaries(opened, (home / "archive").resolve())
+    except (database.Unusable, sqlite3.Error) as error:
+        return None, (f"the database can't be read: {error}",)
+    return count_summaries(listing), listing.unread
+
+
+def run_status(options: argparse.Namespace) -> int:
+    check_apart(options.source, options.home)
+    copies = (options.home / "archive").resolve()
+    waiting = archive.find_waiting(options.source, copies)
+    looked_at = Outcome(Counter(files=waiting.files), waiting.problems)
+    last, unread = read_last_harvest(options.home)
+    summarised, unreadable = read_summaries(options.home)
+    problems = (*or_nothing_found(looked_at, options.source).problems, *unread, *unreadable)
+    for line in problems:
+        print(visible(line), file=sys.stderr)
+    harvested = describe_harvest(last, datetime.now(UTC), copies.exists())
+    print_long(describe_status(harvested, waiting, summarised))
+    return 1 if problems else 0
+
+
 def folder(text: str) -> Path:
     return Path(text).expanduser().resolve()
 
@@ -399,7 +455,13 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     )
     shower = add("show", run_show, "print one session in full, and the command that resumes it")
     shower.add_argument("session", help="its id, or the start of it")
-    for command in (copier, checker, writer, shower):
+    teller = add(
+        "status",
+        run_status,
+        "say when the last harvest was, what isn't archived, and how many sessions have a summary; "
+        "also what runs when no command is given",
+    )
+    for command in (copier, checker, writer, shower, teller):
         command.add_argument(
             "--source",
             type=folder,
@@ -423,7 +485,8 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
             metavar="DATE",
             help="leave out sessions that ended after this day",
         )
-    return parser, parser.parse_args(arguments)
+    given = sys.argv[1:] if arguments is None else arguments
+    return parser, parser.parse_args(given or ["status"])
 
 
 def main(arguments: list[str] | None = None) -> int:

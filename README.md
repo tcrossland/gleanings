@@ -37,8 +37,24 @@ gleanings check
 compares every transcript with its copy, byte by byte, and lists any that aren't safely archived. It exits with 0 only
 when there are none. A session in use is listed as "grown since harvest".
 
+```bash
+gleanings status
+```
+
+says how things stand, and so does `gleanings` alone:
+
+```text
+Last harvest: 2026-01-14 09:30 UTC, 3 days ago
+Not archived: 12 new files and 2 changed files, the oldest from 2026-01-12. Run `gleanings harvest`.
+Summaries: 40 of 42 sessions have one, and 1 is out of date.
+```
+
+It changes nothing, and is quicker than `check` because it compares only sizes and times. So it can say that `harvest`
+is due, but not that every copy is good. Sessions where nothing was said aren't counted. It exits with 1 if there was
+something that it couldn't read, and 0 otherwise.
+
 `--source` and `--home` change where transcripts are read from and where the archive goes. If you use them, give the
-same ones to `check`, `summarise` and `show`, and the same `--home` to `search` and `ls`.
+same ones to `check`, `status`, `summarise` and `show`, and the same `--home` to `search` and `ls`.
 
 ## What is kept
 

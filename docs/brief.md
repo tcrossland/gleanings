@@ -28,6 +28,7 @@ outside Python's standard library.
 | `harvest` | Copies new and changed transcripts to the archive and updates the database |
 | `search <text>` | Full-text search over the text and summaries, with `--project`, `--since` and `--until` filters |
 | `check` | Lists transcripts with no good copy: missing, changed since, or damaged |
+| `status` | Says when the last harvest was, what isn't archived, and how many sessions have a summary. Also runs when no command is given |
 | `summarise <session>` | Writes a summary of one session, or of those matching `--project`, `--since` and `--until` |
 | `ls` | Prints one line for each session, with `--project`, `--since` and `--until` filters; `-l` prints the summaries instead, by project, and `-ll` adds decisions and what was left undone |
 
