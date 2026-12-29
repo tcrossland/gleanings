@@ -4,6 +4,8 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 ### Added
 
 - `gleanings` can be installed with uv, as a command that runs from any folder.
@@ -20,3 +22,5 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `show` and `summarise` accept the first few characters of a session's id.
 - Each new summary has a headline, which `list`, `search` and `summarise` show above the session's title.
 - `gleanings` is licensed under the Apache License 2.0.
+
+[0.1.0]: https://github.com/tcrossland/gleanings/releases/tag/v0.1.0
