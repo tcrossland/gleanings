@@ -1,6 +1,6 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3, built, trial on ten sessions to do
+**Status:** in progress — Stage 3 of 3, built, trial on ten sessions done
 <!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
 
 ## Goal
@@ -293,6 +293,16 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   summary on Haiku 5.5 or Sonnet 5.6. A refusal still costs what was sent.
 - 2026-12-29, Stage 3 — the text sent is 28 million characters over 654 sessions, not the 71 million in the brief, because
   text that Claude Code adds is left out. Estimates for all of them: $3 on Haiku 5.5, $33 on Sonnet 5.6, $66 on Opus 5.6.
+- 2026-12-29, Stage 3 — the trial: ten sessions from 1,700 to 1.2 million characters on Haiku 5.5, in 42 seconds. They
+  cost $0.38 by claude's own figure, against an estimate of $0.30, and no file was added under `~/.claude/projects`. Each
+  summary was read against its session, the five longest by subagents.
+  - No decision was invented. One outcome, for the longest session, says that two accounts were changed when only one was.
+    That is one failure, so by the acceptance above Sonnet 5.6 isn't tried.
+  - "Left undone" is the weak part: several lists are padded with things that nobody had left open, and a few items were
+    out of date by the end of their sessions.
+  - The two longest sessions' summaries miss large pieces of work, and the longest one's goal describes only its last
+    third.
+  - A database rebuilt from the archive held the same ten summaries, none out of date.
 
 ## Decisions
 
