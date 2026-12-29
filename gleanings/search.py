@@ -1,4 +1,4 @@
-"""Finding sessions by what was said and run in them."""
+"""Finding sessions by what was said and run in them, and by their summaries."""
 
 import re
 import sqlite3
@@ -6,13 +6,14 @@ from datetime import date
 from typing import NamedTuple
 
 from gleanings.outcome import visible
+from gleanings.selection import CHOSEN, parameters
 
 PAGE = 10  # sessions
 EXTRACT = 32  # words, or thereabouts
 
 # Each session is ranked by its one best passage. On a real archive this found the right session
 # more often than adding up several passages, or scoring a session's text as a whole.
-FIND = """
+FIND = f"""
 WITH found AS (
     SELECT p.session, p.id, passages_index.rank AS score
     FROM passages_index JOIN passages p ON p.id = passages_index.rowid
@@ -20,8 +21,7 @@ WITH found AS (
 )
 SELECT s.id, s.started, s.title, s.directory, found.id, min(found.score) AS best
 FROM found JOIN sessions s ON s.id = found.session
-WHERE instr(lower(s.project || ' ' || ifnull(s.directory, '')), lower(:project))
-    AND s.ended >= :since
+WHERE {CHOSEN}
 GROUP BY s.id ORDER BY best, s.id LIMIT :page
 """
 QUOTE = """
@@ -57,11 +57,8 @@ def search(
     query = as_query(text)
     if not query:
         return []
-    filters = {
-        "project": project.rstrip("/"),  # a shell adds one when it completes a folder's name
-        "since": since.isoformat(),
-    }
-    found = database.execute(FIND, {"query": query, "page": PAGE} | filters).fetchall()
+    chosen = parameters(project, since)
+    found = database.execute(FIND, {"query": query, "page": PAGE} | chosen).fetchall()
     results = []
     for session, started, title, directory, passage, _ in found:
         (extract,) = database.execute(

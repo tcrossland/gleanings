@@ -5,11 +5,10 @@ Keeps your Claude Code sessions after their transcripts expire.
 Claude Code saves each session as a transcript under `~/.claude/projects`. By default it deletes a transcript after 30
 days, except for sessions from the desktop app's Code tab, which it keeps at any age unless your organisation's
 settings say otherwise. `gleanings` copies them all into a compressed archive, tells you when every copy is good, and
-puts their text in a database. It needs nothing but Python's standard library, and it never changes a transcript.
+puts their text in a database that you can search. On request, a Claude model summarises a session. It needs nothing but
+Python's standard library (and Claude Code, for summaries), and it never changes a transcript.
 
 **If you use Claude Code in a terminal, run `harvest` now,** and at least once in every 30 days after that.
-
-Summaries are planned: see [the brief](docs/brief.md).
 
 ## Use
 
@@ -55,6 +54,27 @@ question works too. It can only find words that were used, so if a search fails,
 `--project` takes part of a project's path, and `--since` leaves out sessions that ended before a date.
 Dates are in UTC, so a session late in the evening can show the day before or after.
 
+## Summarise
+
+```bash
+python3.15 -m gleanings summarise --project zoo --since 2026-01-01
+```
+
+says how many sessions match and roughly what summarising them would cost, and sends nothing. Add `--yes` to go ahead.
+You can give session ids, as `search` prints them, instead of `--project` and `--since` or with them.
+
+**This sends text to Anthropic.** It is the only command that uses the network. It runs `claude`, so you need Claude Code
+installed and signed in, and the cost goes wherever your use of Claude Code does. What it sends is the session's prompts
+and replies as they are in the database, with known kinds of credential masked. Some will be missed. Commands, tool
+output and subagents' text aren't sent.
+
+A summary gives the goal, the outcome, the decisions made and what was left undone. It is written by a model, so check
+anything that matters against the session. `--model` chooses another model.
+
+Each one is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through them
+too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its
+file first.
+
 ## Query the database
 
 `harvest` also loads prompts, replies, shell commands and the paths of files that tools used into
@@ -98,10 +118,11 @@ was made, restore the older copy from a backup, and keep the damaged one until y
 
 ## If `harvest` reports something about the database
 
-Neither of these affects the archive.
+None of these affects the copies in the archive.
 
 - `archived, but not in the database` names something in a transcript that `gleanings` doesn't recognise, usually
   because Claude Code's format has changed. The rest of that transcript is loaded.
+- `summary not loaded` names a summary's file that is damaged. Delete it, and run `summarise` for that session again.
 - `the database wasn't updated` gives the reason. If the file is damaged, delete `gleanings.db` and run `harvest` again.
 
 ## Let transcripts expire

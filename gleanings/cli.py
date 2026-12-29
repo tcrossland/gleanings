@@ -3,23 +3,28 @@
 harvest   copy new and changed transcripts, compressed, into an archive, and load their text
           into a database
 check     compare every transcript with its copy, byte by byte
-search    find sessions by the words in their prompts, replies and commands
+search    find sessions by the words in their prompts, replies, commands and summaries
+summarise write a summary of a session with a Claude model, which costs money
 """
 
 import argparse
 import fcntl
 import os
+import shutil
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
 import gleanings
-from gleanings import archive, database
+from gleanings import archive, claude, database
 from gleanings.outcome import Outcome, visible
-from gleanings.search import Result, search
+from gleanings.search import Result, one_line, search
+from gleanings.summaries import Summary, as_text
+from gleanings.summarise import Session, estimate, plan, summarise_all
 
 SOURCE = "~/.claude/projects"
 HOME = "~/.local/share/gleanings"
@@ -120,6 +125,72 @@ def run_search(options: argparse.Namespace) -> int:
     return 0 if results else 1
 
 
+def show(session: Session, summary: Summary) -> None:
+    lines = [visible(line) for line in as_text(summary).splitlines()]
+    heading = f"{session.day}  {one_line(session.title) or '(no title)'}"
+    print("\n    ".join((heading, session.id, *lines)), end="\n\n", flush=True)
+
+
+def dollars(amount: float) -> str:
+    return f"${amount:.2f}" if amount >= 0.01 else "less than $0.01"
+
+
+def run_summarise(options: argparse.Namespace) -> int:
+    if not (options.sessions or options.project or options.since > date.min):
+        raise Refused("say which sessions: give their ids, --project or --since")
+    path, copies = options.home / "gleanings.db", (options.home / "archive").resolve()
+    try:
+        with closing(database.open_to_read(path)) as opened:
+            planned = plan(opened, copies, options.sessions, options.project, options.since)
+    except (database.Unusable, sqlite3.Error) as error:
+        raise Refused(str(error)) from error
+    if planned.unknown:
+        raise Refused(f"no such session among those chosen: {', '.join(planned.unknown)}")
+    if options.sessions:
+        for session, summary in planned.current:
+            show(session, summary)
+    already = Counter(
+        {"already up to date": len(planned.current), "with nothing to summarise": planned.empty}
+    )
+    if not planned.needed:
+        return report(Outcome(already))
+    if not options.yes:
+        cost = dollars(estimate(options.model, planned.needed))
+        print(
+            f"This would send the masked text of {len(planned.needed)} session(s) to Anthropic, "
+            f"for {options.model} to summarise.\nEstimated cost: {cost}, at list prices read on "
+            f"{claude.PRICES_READ}.\nNothing has been sent. Add --yes to go ahead."
+        )
+        return report(Outcome(already)) if already.total() else 0
+    if not shutil.which(claude.COMMAND):
+        raise Refused(f"the {claude.COMMAND} command isn't installed, or isn't on the PATH")
+    return report(Outcome(already) + send(planned.needed, copies, path, options.model))
+
+
+def send(sessions: tuple[Session, ...], copies: Path, path: Path, model: str) -> Outcome:
+    """Summarise sessions, show each summary as it comes, and load them into the database."""
+    os.umask(0o077)
+    spent, problems = 0.0, []
+    with closing(summarise_all(sessions, copies, model)) as results:  # so that Ctrl-C stops them
+        for result in results:
+            spent += result.cost
+            if result.summary:
+                show(result.session, result.summary)
+            else:
+                problem = one_line(result.problem)
+                problems.append(f"not summarised: {result.session.id}: {problem}")
+    done = Outcome(
+        Counter(summarised=len(sessions) - len(problems)),
+        tuple(problems),
+        (f"cost, as claude reports it: {dollars(spent)}",),
+    )
+    try:
+        with sole_use(path.parent):
+            return done + database.update(copies, path)
+    except Refused as error:
+        return done + Outcome(notes=(f"{error}, so the next one will load the summaries",))
+
+
 def folder(text: str) -> Path:
     return Path(text).expanduser().resolve()
 
@@ -145,14 +216,29 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         )
     finder = add("search", run_search, "find sessions by the words in them")
     finder.add_argument("words", nargs="+", help="any of these; rarer words count for more")
-    finder.add_argument("--project", default="", help="part of the project folder's path")
-    finder.add_argument(
-        "--since",
-        type=date.fromisoformat,
-        default=date.min,
-        metavar="YYYY-MM-DD",
-        help="leave out sessions that ended before this",
+    writer = add(
+        "summarise",
+        run_summarise,
+        "summarise sessions with a Claude model, which costs money and sends their text to "
+        "Anthropic; without --yes, only say what it would cost",
     )
+    writer.add_argument("sessions", nargs="*", metavar="session", help="a session's id")
+    writer.add_argument("--yes", action="store_true", help="go ahead: send the text")
+    writer.add_argument(
+        "--model",
+        choices=claude.PRICES,
+        default=next(iter(claude.PRICES)),
+        help="default: %(default)s",
+    )
+    for command in (finder, writer):
+        command.add_argument("--project", default="", help="part of the project folder's path")
+        command.add_argument(
+            "--since",
+            type=date.fromisoformat,
+            default=date.min,
+            metavar="YYYY-MM-DD",
+            help="leave out sessions that ended before this",
+        )
     return parser, parser.parse_args(arguments)
 
 
