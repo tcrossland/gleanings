@@ -156,11 +156,12 @@ summary are marked, and so is any summary that is out of date. The short id is e
 lines are cut to fit.
 
 The size is that of the original transcript when it was last harvested, not of the compressed copy. Subagents and saved
-tool output aren't counted. A `?` means that the archive has no readable copy of the session's own transcript.
+tool output aren't counted. A `?`, or `unknown` in the longer formats and `show`, means that the archive has no
+readable copy of the session's own transcript.
 
 `gleanings ls -l` prints the summaries instead, grouped by project, oldest first. It only counts the sessions that have
-none. Each entry gives the goal, the outcome, and how many decisions and unfinished things there are. The session's
-title in Claude Code is given too, if it differs from the headline:
+none. Each entry gives the transcript's size, the goal, the outcome, and how many decisions and unfinished things there
+are. The session's title in Claude Code is given too, if it differs from the headline:
 
 ```text
 ~/src/zoo: 1 summary, 2026-01-14
@@ -168,6 +169,7 @@ title in Claude Code is given too, if it differs from the headline:
 2026-01-14  Count the walruses and record the number
     Title: walrus-census
     11111111-1111-1111-1111-111111111111
+    Size: 2.3 MB
     Goal: Find out how many walruses there are, and keep a record.
     Outcome: There are forty, now recorded in census.csv.
     Decisions: 2, left undone: 1
@@ -187,9 +189,9 @@ for `gleanings ls`. Neither sends anything.
 gleanings show 11111111-1111-1111-1111-111111111111
 ```
 
-prints one session, given its id or the first few characters of it: where and when it ran, what it cost, its summary if it
-has one, and what was said. Known kinds of credential are masked. Commands, tool output and subagents' text are left out.
-Times are in UTC. A session can be long, so you may want to add `| less`.
+prints one session, given its id or the first few characters of it: where and when it ran, the size of its transcript,
+what it cost, its summary if it has one, and what was said. Known kinds of credential are masked. Commands, tool output
+and subagents' text are left out. Times are in UTC. A session can be long, so you may want to add `| less`.
 
 It ends with the command that resumes the session in Claude Code. If the transcript has gone, that command first restores
 it from the archive to your home folder, which needs the `zstd` command.

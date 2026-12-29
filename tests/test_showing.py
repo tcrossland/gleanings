@@ -72,6 +72,8 @@ class ShowTest(Sandbox):
         title = {"type": "custom-title", "customTitle": "Zoo", "sessionId": OWN}
         cost = {"type": "cost-state", "totalCostUSD": 1.5, "sessionId": OWN}
         self.add(title, cost)
+        self.pad(self.source / SESSION, 5000)
+        self.harvest()
         transcript = f"projects/-made-up-project/{OWN}.jsonl"
         self.assertEqual(
             self.show(),
@@ -82,6 +84,7 @@ class ShowTest(Sandbox):
     Directory: ~/my zoo
     Branch: main
     From 2026-01-01 00:00 to 2026-01-01 00:00 UTC
+    Size: 5.0 kB
     Cost: $1.50
 
     Goal: Choose a walrus.

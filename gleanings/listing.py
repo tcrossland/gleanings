@@ -188,9 +188,14 @@ def indented(line: str, width: int) -> str:
     )
 
 
+def as_size(size: int | None, unknown: str) -> str:
+    return unknown if size is None else in_units(size)
+
+
 def describe_entry(entry: Entry, full: bool, width: int, style: Style) -> str:
     name, *below = names(entry.title, entry.summary.headline)
-    lines = (*below, entry.session, *body(entry, full))
+    size = f"Size: {as_size(entry.size, 'unknown')}"
+    lines = (*below, entry.session, size, *body(entry, full))
     heading = styled(style.heading, f"{entry.ended[:10]}  {name}")
     return "\n".join((heading, *(indented(line, width) for line in lines)))
 
@@ -260,10 +265,6 @@ def cut(line: str, width: int) -> str:
     return f"{kept.rstrip()}…"
 
 
-def as_size(size: int | None) -> str:
-    return "?" if size is None else in_units(size)
-
-
 def describe_briefly(listing: Listing, width: int | None) -> str:
     """A line for each session, with a summary or without, in the order in which they ended.
 
@@ -273,7 +274,7 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
         Line(
             one.ended,
             one.session,
-            as_size(one.size),
+            as_size(one.size, "?"),
             label(project.name),
             f"{'(out of date) ' if one.out_of_date else ''}{names(one.title, one.summary.headline)[0]}",
         )
@@ -284,7 +285,7 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
         Line(
             one.ended,
             one.session,
-            as_size(one.size),
+            as_size(one.size, "?"),
             label(one.project),
             f"(no summary) {names(one.title, '')[0]}",
         )

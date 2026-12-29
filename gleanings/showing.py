@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from gleanings.archive import copy_path
-from gleanings.listing import indented, own_folder
+from gleanings.listing import as_size, find_size, indented, own_folder
 from gleanings.outcome import Style, dollars, shorten, styled, visible
 from gleanings.search import names
 from gleanings.summaries import (
@@ -52,6 +52,7 @@ class Record(NamedTuple):
     ended: str
     cost: float | None  # None if it isn't known
     cost_incomplete: bool
+    size: int | None  # as find_size gives it
     folder: str  # its project's, or empty if that can't be told
     # The sessions it was forked, resumed or otherwise made from, and whether the database has each.
     ancestors: tuple[tuple[str, bool], ...]
@@ -82,6 +83,7 @@ def find_session(database: sqlite3.Connection, archive: Path, session: str) -> R
     return Record(
         session,
         *row,
+        size=find_size(archive, row[0], session),
         folder=find_folder(database, *row[:2]),
         ancestors=tuple(
             (name, bool(known)) for name, known in database.execute(ANCESTORS, [session])
@@ -174,6 +176,7 @@ def details(record: Record) -> list[str]:
         f"Directory: {shorten(record.directory) or 'unknown'}",
         *([f"Branch: {record.branch}"] if record.branch else []),
         f"From {minute(record.started)} to {minute(record.ended)} UTC",
+        f"Size: {as_size(record.size, 'unknown')}",
         f"Cost: {describe_cost(record)}",
         *(
             f"Made from: {name}, which {'may have what came before' if known else 'is not in the database'}"

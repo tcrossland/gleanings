@@ -44,12 +44,6 @@ class ListingTest(Sandbox):
         self.pad(path, 2300)
         return name
 
-    def pad(self, path: Path, size: int) -> None:
-        """Bring a transcript up to a size, unless it is larger already."""
-        contents, filler = path.read_bytes(), b'{"type":"mode"%s}\n'
-        spaces = b" " * (size - len(contents) - len(filler % b""))
-        self.write(str(path.relative_to(self.source)), contents + filler % spaces)
-
     def summary(self, id_: str, project: str, said: str = "", **others: object) -> Path:
         path = self.archive / project / f"{id_}.summary.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,7 +74,7 @@ class ListingTest(Sandbox):
         self.harvest()
         before = snapshot(self.home)
         entry = (
-            "2026-01-0{}  Title {}\n    {}\n    Goal: Count walruses.\n    Outcome: Forty.\n"
+            "2026-01-0{}  Title {}\n    {}\n    Size: 2.3 kB\n    Goal: Count walruses.\n    Outcome: Forty.\n"
             "    Decisions: 2, left undone: 1\n\n"
         )
         self.assertEqual(
@@ -104,7 +98,9 @@ class ListingTest(Sandbox):
             for arguments in (("-l",), ("-ll",)):
                 with self.subTest(headline, arguments=arguments):
                     out = self.listed(*arguments)
-                    self.assertIn(f"2026-01-01  {expected}    {FIRST}\n    Goal:", out)
+                    self.assertIn(
+                        f"2026-01-01  {expected}    {FIRST}\n    Size: 2.3 kB\n    Goal:", out
+                    )
 
     def test_headline_of_a_session_without_a_title(self) -> None:
         self.transcript(
@@ -292,6 +288,16 @@ class ListingTest(Sandbox):
         self.assertEqual(
             sizes, {"3000": unknown, "2000": unknown, "1000": "2.3 kB", "4000": unknown}
         )
+
+    def test_size_that_cannot_be_read_is_unknown_in_the_long_formats_and_show(self) -> None:
+        damaged = self.copy(f"{self.both(FIRST, '2026-01-01').parent.name}/{FIRST}.jsonl")
+        self.harvest()
+        damaged.write_bytes(b"not a copy")
+        for arguments in (("ls", "-l"), ("ls", "-ll"), ("show", FIRST)):
+            with self.subTest(arguments):
+                code, out, err = self.run_command(*arguments)
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("\n    Size: unknown\n", out)
 
     def test_sizes_are_given_in_units(self) -> None:
         for size, expected in (
