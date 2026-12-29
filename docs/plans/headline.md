@@ -1,6 +1,6 @@
 # Plan: a headline for each summary, and an offer to rename the session   (approved 2026-12-29)
 
-**Status:** in progress — Stage 1 of 3
+**Status:** in progress — Stage 2 of 3
 
 ## Goal
 
@@ -42,7 +42,7 @@ In `list`, with a headline and a title that differs:
 
 ---
 
-## Stage 1 — Write it, and try the wording   [current]
+## Stage 1 — Write it, and try the wording   [done]
 
 Model: Opus 5.6, as the wording is a judgement and the trial has to be read. A judgement, not a measured run.
 
@@ -62,7 +62,7 @@ Model: Opus 5.6, as the wording is a judgement and the trial has to be read. A j
 The estimate for a sample of this size is $0.09, to be made again for the one chosen. The first trial cost 27% more than
 its estimate, so allow $0.12 for one round and $0.25 for two.
 
-## Stage 2 — Show it   [not started]
+## Stage 2 — Show it   [current]
 
 Model: Sonnet 5.6. The design is settled and the output is easy to check. Move up if the layout needs rethinking.
 
@@ -111,10 +111,11 @@ headlines too, is an estimated $0.53.
 
 ## Deviations
 
+- 2026-12-29 — Stage 1's checks, on `b270978`: `python3.15 -m unittest`, 129 tests passed; Ruff's check and format, clean.
 - 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
   were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
   and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,
-  the prompts, the ending and the passages behind the headline. The stage waits for the user to accept the headlines.
+  the prompts, the ending and the passages behind the headline. The user accepted the headlines, which closed the stage.
 
 ## Decisions
 
