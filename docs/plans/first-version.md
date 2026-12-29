@@ -248,7 +248,7 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - `/code-review` · gleanings/database.py · a rebuild that was cut off left an empty database
   - `/code-review` · gleanings/database.py · a session known only from subagents had the wrong end date
   - `/code-review` · gleanings/search.py · `--project` with a trailing slash found nothing
-- 2026-12-29, Stage 2 — a fork's shared records now go to the session it came from, whatever the load order, by the
+- 2026-12-29, Stage 2 — a fork's shared records now go to the session it came from, by the
   `derived-from` record that recent versions of Claude Code write. Of 26 pairs of sessions that share records, 9 have
   none. There the transcript changed first keeps them, which can be the fork.
 - 2026-12-29, Stage 2 — acceptance again after the fixes, on the same 3,073 transcripts:
@@ -259,6 +259,23 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - Of 28 behaviours removed one at a time, the tests noticed 26. One of the other two now has a test, and the last is
     also covered by a second check in the code.
 - 2026-12-29, Stage 2 — checks run on 941b665: `python3.15 -m unittest`, 67 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29 — review: thorough, 2c803cc..f5c8eaa, 385 s, 109,796 tokens, 1 Critical, 2 Warnings, 5 Suggestions. The
+  reviewer did the bug hunt itself. All were then fixed, or stated in the code where they are limits.
+  - Critical · gleanings/masking.py · a short text could make `harvest` hang, and keep its lock
+  - Warning · gleanings/masking.py · a URL password with "@" in it kept its end in clear
+  - Warning · gleanings/database.py · a session's description depended on which part was loaded last
+  - Suggestion · gleanings/database.py · a fork of a fork can depend on load order
+  - Suggestion · gleanings/transcripts.py · an unfamiliar type was printed raw and whole
+  - Suggestion · tests · four behaviours had no test
+  - Suggestion · gleanings/masking.py · two patterns still took quadratic time
+  - Suggestion · gleanings/transcripts.py, masking.py · two silent gaps weren't stated
+- 2026-12-29, Stage 2 — after those fixes, 68,976 texts made by repeating pieces of the patterns were each masked in
+  under 0.05 seconds. A rebuild of 3,075 real transcripts lost nothing and described every session as before. Nine of
+  the ten questions pass, and 94% of the titles. The tests noticed all 16 behaviours removed one at a time.
+- 2026-12-29, Stage 2 — of 568 links from a session to an ancestor's ancestor, 58 aren't in its own `derived-from`
+  record. The sessions that share records all list each other directly.
+- 2026-12-29, Stage 2 — checks run on d47130a: `python3.15 -m unittest`, 71 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
