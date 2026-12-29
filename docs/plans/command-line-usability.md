@@ -133,6 +133,9 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
 ---
 
 ## Deviations
+- 2026-12-29 — Stage 1's checks, on `0b48472`: `python3.15 -m unittest`, run a module at a time, 195 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. On the real database, `ls`, `ls -l` and `ls -ll`
+  printed the same bytes as 0.1.0's `list --short`, `list` and `list --full`, and `ls` did so in a terminal too.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
