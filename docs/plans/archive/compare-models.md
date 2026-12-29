@@ -136,6 +136,8 @@ Sonnet's first.
   - Warning · README.md · the cost ratio for 610 sessions read as the trial's own result
   - Suggestion · docs/plans/archive/compare-models.md · the answer about deleting the trial homes wasn't recorded
   - Suggestion · docs/plans/archive/compare-models.md · the check results weren't recorded before the review
+- 2026-12-29 — review: light, 83ca7f6..f642ea5, 21 s, 35,719 tokens, 1 Suggestion
+  - Suggestion · README.md · "a session over 100,000 tokens" could mean the original session's tokens
 
 ## Decisions
 

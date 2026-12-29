@@ -74,9 +74,9 @@ anything that matters against the session.
 
 The list of what was left undone is the least reliable part. In a trial on ten sessions on 2026-12-29, about a quarter of
 the items listed by Claude Haiku 5.5, the default, weren't open. Claude Sonnet 5.6 made no such mistake, but listed
-nothing for three sessions that did have something open. Choose it with `--model claude-sonnet-5-6`. At the
-prices of that date it costs 20 times as much, or 4 times for a session over 100,000 tokens. Run `summarise` without
-`--yes` to see the estimate for either model.
+nothing for three sessions that did have something open. Choose it with `--model claude-sonnet-5-6`. At the prices of
+that date it costs 20 times as much, or 4 times when the text sent for a session is over 100,000 tokens. Run `summarise`
+without `--yes` to see the estimate for either model.
 
 Each summary is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through
 them too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its
