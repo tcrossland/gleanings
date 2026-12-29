@@ -1,15 +1,3 @@
-<!--
-  CLAUDE.md — starter template.
-  Drop in at the project root as `CLAUDE.md`, then fill the < > placeholders.
-
-  KEEP THIS LEAN. This file loads on EVERY turn. If something applies to only part
-  of the codebase, or only sometimes, it does NOT belong here:
-    - conditional / path-specific rules  -> .claude/rules/
-    - explanatory architecture           -> docs/architecture.md (add both pointers when it exists)
-    - detailed specs and plans           -> docs/plans/
-  A good ceiling is roughly one screen. If it grows past that, move things out.
--->
-
 # gleanings
 
 Keeps Claude Code sessions after their transcripts expire: compressed copies, a searchable SQLite
