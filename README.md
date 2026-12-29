@@ -74,7 +74,8 @@ gleanings summarise --project zoo --since 2026-01-01
 ```
 
 says how many sessions match and roughly what summarising them would cost, and sends nothing. Add `--yes` to go ahead.
-You can give session ids, as `search` prints them, instead of `--project` and `--since` or with them.
+You can give session ids, as `search` prints them, instead of `--project` and `--since` or with them. The first few
+characters of an id are enough, here and for `show`, if they fit only one session.
 
 **This sends text to Anthropic.** It is the only command that uses the network. It runs `claude`, so you need Claude Code
 installed and signed in, and the cost goes wherever your use of Claude Code does. What it sends is the session's prompts
@@ -143,7 +144,7 @@ Git worktree under `.claude/worktrees` are listed with the project it belongs to
 gleanings show 11111111-1111-1111-1111-111111111111
 ```
 
-prints one session, given its id as `search` and `list` print it: where and when it ran, what it cost, its summary if it
+prints one session, given its id or the first few characters of it: where and when it ran, what it cost, its summary if it
 has one, and what was said. Known kinds of credential are masked. Commands, tool output and subagents' text are left out.
 Times are in UTC. A session can be long, so you may want to add `| less`.
 

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import gleanings
 from gleanings import archive, claude, database
+from gleanings.ids import starting
 from gleanings.listing import describe_all, list_summaries
 from gleanings.outcome import Outcome, dollars, shorten, visible
 from gleanings.search import Result, names, one_line, search
@@ -42,6 +43,7 @@ from gleanings.summarise import (
 SOURCE = "~/.claude/projects"
 HOME = "~/.local/share/gleanings"
 NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
+NAMED = 5  # sessions, when an id fits several
 
 
 class Refused(Exception):
@@ -184,6 +186,16 @@ def proposal(
     )
 
 
+def whole_id(opened: sqlite3.Connection, given: str) -> str:
+    """The id that a session was given by the start of. One that fits none is left as it is."""
+    found = starting(opened, given)
+    if len(found) > 1:
+        more = f" and {len(found) - NAMED} more" if len(found) > NAMED else ""
+        fitting = f"{', '.join(found[:NAMED])}{more}"
+        raise Refused(f"{given} fits {len(found)} sessions, so give more of the id: {fitting}")
+    return found[0] if found else given
+
+
 def run_summarise(options: argparse.Namespace) -> int:
     if options.again and not options.sessions:  # a second try would pay for every one again
         raise Refused("--again needs the ids of the sessions to summarise again")
@@ -194,7 +206,8 @@ def run_summarise(options: argparse.Namespace) -> int:
     path, copies = options.home / "gleanings.db", (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(path)) as opened:
-            planned = plan(opened, copies, options.sessions, options.project, options.since)
+            ids = [whole_id(opened, given) for given in options.sessions]
+            planned = plan(opened, copies, ids, options.project, options.since)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     if planned.unknown:
@@ -284,7 +297,7 @@ def run_show(options: argparse.Namespace) -> int:
     copies = (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            record = find_session(opened, copies, options.session)
+            record = find_session(opened, copies, whole_id(opened, options.session))
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     if not record:
@@ -321,7 +334,9 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         "summarise sessions with a Claude model, which costs money and sends their text to "
         "Anthropic; without --yes, only say what it would cost",
     )
-    writer.add_argument("sessions", nargs="*", metavar="session", help="a session's id")
+    writer.add_argument(
+        "sessions", nargs="*", metavar="session", help="a session's id, or the start of it"
+    )
     writer.add_argument("--yes", action="store_true", help="go ahead: send the text")
     writer.add_argument(
         "--again",
@@ -339,7 +354,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         "--full", action="store_true", help="list decisions and what was left undone, too"
     )
     shower = add("show", run_show, "print one session in full, and the command that resumes it")
-    shower.add_argument("session", help="its id, as search and list print it")
+    shower.add_argument("session", help="its id, or the start of it")
     for command in (copier, checker, writer, shower):
         command.add_argument(
             "--source",

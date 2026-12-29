@@ -16,7 +16,6 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 ## Next
 
 ### 0.1.0
-- [ ] Accept the first few characters of a session's id wherever an id is taken, and refuse them if they fit more than one — feat — value: H, effort: L — why now: `show` and `summarise` take only a whole id of 36 characters, and the short format of `list` needs ids that fit on its line. Of 668 sessions on 2026-12-29, two share their first four characters, and none their first six
 - [ ] Short format for `list`, one line for each session: date, project, a name, and whether it has a summary — feat — value: H, effort: L — why now: `list` printed 8,937 lines for 666 summaries on 2026-12-29, too many to scan. Decide whether it includes sessions without a summary, of which there were two
 - [ ] Find the other word forms that search still misses: `alias` doesn't find `aliases`, nor `lens` `lenses`, and `focused` doesn't find `focus`, though `focus` finds `focused`. The cause is the one already dealt with for plurals of words in "us", in `other_form` in `gleanings/search.py`. Going from plural to singular needs care: cutting "es" from `cases` would look for `ca` — fix — value: M, effort: L — why now: it misses matches without saying so
 
