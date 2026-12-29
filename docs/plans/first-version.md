@@ -1,6 +1,6 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3, built, two trials on ten sessions done, review's findings to fix
+**Status:** in progress — Stage 3 of 3, built, tried on ten sessions and reviewed, to merge
 <!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
 
 ## Goal
@@ -327,6 +327,18 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29, Stage 3 — checks run on 8e27a79: `python3.15 -m unittest`, 100 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations. Each fix and each of the six behaviours
   was broken in turn in a copy, and a test failed each time.
+- 2026-12-29 — review: standard, 00de6ef..207a000, 56 s, 64,596 tokens, 0 Critical, 1 Warning, 1 Suggestion. Both are
+  fixed, the Warning in 16a1851. No further run is due, so that fix was checked against the finding: its tests fail on
+  207a000 and pass on 16a1851.
+  - Warning · gleanings/claude.py · a good answer is thrown away when claude leaves out its cost
+  - Suggestion · docs/plans/first-version.md · the status line is out of date
+- 2026-12-29, Stage 3 — checks run on 16a1851: `python3.15 -m unittest`, 102 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29, Stage 3 — the shorter of the two longest sessions, 285,000 characters, summarised again in the plain-text
+  form. It was sent once, took 7 seconds and cost $0.06, as estimated. The longest, 1.2 million characters, hasn't been
+  tried in that form.
+  - The invented decision is gone, so none of the ten summaries now held invents an outcome or a decision.
+  - 8 of the 33 items under "left undone" weren't open.
 
 ## Decisions
 
