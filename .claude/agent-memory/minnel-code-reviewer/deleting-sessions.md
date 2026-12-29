@@ -5,24 +5,24 @@ metadata:
   type: project
 ---
 
-Found in the review of `rm` (2026-12-29, range 6d405e8..1b5a01f). None was fixed when this was written,
-so check that each still applies before citing it.
+Found in the review of `rm` (2026-12-29, 6d405e8..1b5a01f). The first six were fixed in 6e68589, which was
+reviewed on 2026-12-30. What to look for if that code changes, and what was still open then:
 
-- **Success is claimed, not checked.** `removing.remove` never asks the rebuilt database whether the
-  sessions are gone. A resumed or forked transcript can hold records under the old session's id, so
-  the old session is still found under its own id, and `rm` then says it has no files. Archived
-  transcripts here held such messages for 21 of 672 sessions, 3 of them not linked in `ancestors`.
-- **"Not there" taken for "never made".** `look_in` uses `lexists` on a path already resolved, so an
-  archive linked to a disk that is away counts as no archive. The database is deleted and not rebuilt.
-- **Links to the database.** `database.discard` and `rebuild` act on the link, not on its target.
-- **A writer without the lock.** `summarise` stores its files outside `sole_use`. A summary stored after
-  `rm` stays in the archive and database. `search` doesn't show it, as it joins `sessions`; `ls` counts it.
-- **Which Claude Code is asked.** `claude.running` asks about the config folder of the environment, not
-  the one that `--source` is in.
+- **Success is claimed, not checked.** A resumed or forked transcript can hold records under the old
+  session's id. `removing.still_held` now counts messages and calls in the rebuilt database. It misses a
+  session that has only a row in `sessions`, its messages having gone to another: `ls` still lists it.
+  None of 622 sessions in the real database was like that.
+- **"Not there" taken for "never made".** `cli.refuse_if_away` catches dangling links and a database
+  without an archive. An archive folder that exists but is empty, as an unmounted mount point is, passes.
+- **Advice in a refusal.** Follow it in a probe. That of `refuse_if_away` said to delete the database,
+  the last text left once the archive has gone, and then `rm` still refused because of the symlink.
+- **Links to the database.** `database.discard` and `rebuild` have to act on the target.
+- **A writer without the lock.** `summarise --yes` shares `.summarising`; `rm` takes it alone.
+- **Which Claude Code is asked.** `claude.own_folder` has to be the folder deleted from.
 - **Lists of what stays.** Compare them with Claude Code's documentation, under "Application data".
-  Plans were missing, as were `tasks`, `debug`, `uploads`, `paste-cache` and others.
-- **Untested** on the same date: `onerror` in `sizes`, the second `nothing_unread` in `run_rm`, `visible`
-  in `cli.recall`, and the "and N more" of `describe_related`.
+- **Untested** on 2026-12-30: both calls of `refuse_if_away` one at a time, `own_folder` in `cli.beside`,
+  calls in `HELD`, the umask in `run_summarise`. From the first review: `onerror` in `sizes`, the second
+  `nothing_unread` in `run_rm`, `visible` in `cli.recall`, "and N more" of `describe_related`.
 
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
