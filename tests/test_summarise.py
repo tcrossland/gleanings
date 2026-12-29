@@ -120,6 +120,35 @@ class SummariseTest(Sandbox):
         (path,) = self.archive.rglob("*.summary.json")
         self.assertEqual(json.loads(path.read_text())["headline"], "Count the walruses")
 
+    def test_headline_is_shown_searched_and_survives_a_rebuild(self) -> None:
+        name = {"type": "custom-title", "customTitle": "Zoo", "sessionId": OWN}
+        self.transcript(record("user", "a", "how many walruses?"), name)
+        self.harvest()
+        self.replies(walrus=reply(answer() + "\nHEADLINE: Census of tusked animals"))
+        heading = "  Census of tusked animals\n    Title: Zoo\n"
+        for _ in range(2):  # as it is written, then as it was kept
+            self.assertIn(f"{heading}    {OWN}\n    Goal:", self.summarise(OWN, "--yes"))
+        for _ in range(2):
+            code, out, _ = self.run_command("search", "tusked")
+            self.assertEqual(code, 0)
+            self.assertIn(f"{heading}    /made/up\n", out)
+            (self.home / "gleanings.db").unlink()
+            self.harvest()
+
+    def test_replaced_headline_is_no_longer_found(self) -> None:
+        self.replies(walrus=reply(answer() + "\nHEADLINE: Census of tusked animals"))
+        self.summarise(OWN, "--yes")
+        (path,) = self.archive.rglob("*.summary.json")
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"headline": "Whiskers"}))
+        self.harvest()
+        self.assertIn("nothing found", self.run_command("search", "tusked")[1])
+        self.assertIn("  Whiskers\n", self.run_command("search", "whiskers")[1])
+        with closing(sqlite3.connect(self.home / "gleanings.db")) as database:
+            check = (
+                "INSERT INTO passages_index (passages_index, rank) VALUES ('integrity-check', 1)"
+            )
+            database.execute(check)  # which fails if the index and the text differ
+
     def test_summary_from_before_headlines_is_still_good(self) -> None:
         self.summarise(OWN, "--yes")
         (path,) = self.archive.rglob("*.summary.json")

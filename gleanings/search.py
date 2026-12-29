@@ -19,8 +19,8 @@ WITH found AS (
     FROM passages_index JOIN passages p ON p.id = passages_index.rowid
     WHERE passages_index MATCH :query
 )
-SELECT s.id, s.started, s.title, s.directory, found.id, min(found.score) AS best
-FROM found JOIN sessions s ON s.id = found.session
+SELECT s.id, s.started, s.title, y.headline, s.directory, found.id, min(found.score) AS best
+FROM found JOIN sessions s ON s.id = found.session LEFT JOIN summaries y ON y.session = s.id
 WHERE {CHOSEN}
 GROUP BY s.id ORDER BY best, s.id LIMIT :page
 """
@@ -34,6 +34,7 @@ class Result(NamedTuple):
     session: str
     day: str
     title: str
+    headline: str  # empty if it has none
     directory: str
     extract: str
 
@@ -50,6 +51,17 @@ def one_line(text: str | None) -> str:
     return " ".join(visible(text or "").split())
 
 
+def names(title: str, headline: str) -> tuple[str, ...]:
+    """What to call a session: its headline if it has one, then a line for its title if that differs.
+
+    The title is what Claude Code calls the session, and so how it is found there.
+    """
+    title, headline = one_line(title), one_line(headline)
+    if not headline:
+        return (title or "(no title)",)
+    return (headline, f"Title: {title}") if title not in ("", headline) else (headline,)
+
+
 def search(
     database: sqlite3.Connection, text: str, project: str = "", since: date = date.min
 ) -> list[Result]:
@@ -60,9 +72,10 @@ def search(
     chosen = parameters(project, since)
     found = database.execute(FIND, {"query": query, "page": PAGE} | chosen).fetchall()
     results = []
-    for session, started, title, directory, passage, _ in found:
+    for session, started, title, headline, directory, passage, _ in found:
         (extract,) = database.execute(
             QUOTE, {"query": query, "passage": passage, "length": EXTRACT}
         ).fetchone()
-        results.append(Result(session, started[:10], *map(one_line, (title, directory, extract))))
+        texts = map(one_line, (title, headline, directory, extract))
+        results.append(Result(session, started[:10], *texts))
     return results

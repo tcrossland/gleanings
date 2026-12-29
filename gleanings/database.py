@@ -16,9 +16,10 @@ messages  one row for each prompt, reply or other record, once, even if several 
 calls     one row for each tool call: its command or path, if it had one, and whether it failed
           (1 or 0, empty if it has no result)
 summaries the summary of each session that has one, with the model that wrote it and when.
-          out_of_date is 1 if the session has changed since. source is a fingerprint of the text
-          that it was made from
-passages  the text of messages and summaries and the commands of calls together, searched through passages_index:
+          headline names the session, and is empty if the summary has none. out_of_date is 1 if
+          the session has changed since. source is a fingerprint of the text that it was made from
+passages  the text of messages and summaries, headlines included, and the commands of calls
+          together, searched through passages_index:
           SELECT p.* FROM passages_index JOIN passages p ON p.id = passages_index.rowid
           WHERE passages_index MATCH 'word'
 ancestors the sessions that a session was forked, resumed or otherwise made from. A fork's
@@ -52,7 +53,7 @@ from gleanings.transcripts import (
 WORKERS = 6  # processes, as parsing holds the interpreter lock
 
 # Raise this when the tables, the parser or the masking change: the database is then rebuilt.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 SCHEMA = """
 CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER, modified INTEGER);
 CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT, directory TEXT, branch TEXT, title TEXT,
@@ -64,13 +65,14 @@ CREATE TABLE messages (id INTEGER PRIMARY KEY, uuid TEXT UNIQUE, session TEXT, a
 CREATE TABLE calls (id INTEGER PRIMARY KEY, call TEXT UNIQUE, session TEXT, agent TEXT,
     time TEXT, tool TEXT, command TEXT, path TEXT, failed INTEGER);
 CREATE TABLE summaries (id INTEGER PRIMARY KEY, session TEXT UNIQUE, created TEXT, model TEXT,
-    source TEXT, out_of_date INTEGER, text TEXT);
+    source TEXT, out_of_date INTEGER, headline TEXT, text TEXT);
 CREATE INDEX messages_by_session ON messages (session, time);
 CREATE INDEX calls_by_session ON calls (session, time);
 CREATE VIEW passages AS  -- the three tables take their ids from one sequence
     SELECT id, session, time, text FROM messages WHERE text IS NOT NULL
     UNION ALL SELECT id, session, time, command FROM calls WHERE command IS NOT NULL
-    UNION ALL SELECT id, session, created, text FROM summaries;
+    UNION ALL SELECT id, session, created, iif(headline = '', text, headline || char(10) || text)
+    FROM summaries;
 CREATE VIRTUAL TABLE passages_index USING fts5(text, content='passages', content_rowid='id',
     tokenize='porter unicode61');  -- finds "deleted" for "delete"
 """
@@ -111,7 +113,10 @@ INDEX_PASSAGES = """
 INSERT INTO passages_index (rowid, text) SELECT id, text FROM passages WHERE id > ?
 """
 # The index doesn't hold the text itself, so it has to be told what to forget.
-FORGET_PASSAGE = "INSERT INTO passages_index (passages_index, rowid, text) VALUES ('delete', ?, ?)"
+FORGET_PASSAGE = """
+INSERT INTO passages_index (passages_index, rowid, text)
+SELECT 'delete', id, text FROM passages WHERE id = ?
+"""
 
 
 class Unusable(Exception):
@@ -214,17 +219,22 @@ def add_summaries(
 ) -> tuple[str, ...]:
     """Make the summaries match the files in the archive, and return a line for each unread."""
     found, unread = summaries.read_all(archive)
-    wanted = {(one.session, one.created, one.model, one.source, as_text(one)) for one in found}
-    held = database.execute("SELECT id, session, created, model, source, text FROM summaries")
+    wanted = {
+        (one.session, one.created, one.model, one.source, one.headline, as_text(one))
+        for one in found
+    }
+    held = database.execute(
+        "SELECT id, session, created, model, source, headline, text FROM summaries"
+    )
     for id_, *row in held.fetchall():
         if tuple(row) in wanted:
             wanted.remove(tuple(row))
         else:
-            database.execute(FORGET_PASSAGE, [id_, row[-1]])
+            database.execute(FORGET_PASSAGE, [id_])
             database.execute("DELETE FROM summaries WHERE id = ?", [id_])
     database.executemany(
-        "INSERT INTO summaries (id, session, created, model, source, text) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO summaries (id, session, created, model, source, headline, text) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
         ((next(ids), *row) for row in sorted(wanted)),
     )
     database.executemany(

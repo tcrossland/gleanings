@@ -24,7 +24,7 @@ import gleanings
 from gleanings import archive, claude, database
 from gleanings.listing import describe_all, list_summaries
 from gleanings.outcome import Outcome, shorten, visible
-from gleanings.search import Result, one_line, search
+from gleanings.search import Result, names, one_line, search
 from gleanings.summaries import Summary, as_text
 from gleanings.summarise import Session, estimate, plan, summarise_all
 
@@ -98,9 +98,9 @@ def report(outcome: Outcome) -> int:
 
 
 def describe(result: Result) -> str:
-    place = shorten(result.directory)
-    heading = f"{result.day}  {result.title or '(no title)'}"
-    return "\n    ".join(line for line in (heading, place, result.extract, result.session) if line)
+    name, *below = names(result.title, result.headline)
+    lines = (*below, shorten(result.directory), result.extract, result.session)
+    return "\n    ".join((f"{result.day}  {name}", *filter(None, lines)))
 
 
 def run_harvest(options: argparse.Namespace) -> int:
@@ -125,8 +125,12 @@ def run_search(options: argparse.Namespace) -> int:
 
 def show(session: Session, summary: Summary) -> None:
     lines = [visible(line) for line in as_text(summary).splitlines()]
-    heading = f"{session.day}  {one_line(session.title) or '(no title)'}"
-    print("\n    ".join((heading, session.id, *lines)), end="\n\n", flush=True)
+    name, *below = names(session.title, summary.headline)
+    print(
+        "\n    ".join((f"{session.day}  {name}", *below, session.id, *lines)),
+        end="\n\n",
+        flush=True,
+    )
 
 
 def dollars(amount: float) -> str:

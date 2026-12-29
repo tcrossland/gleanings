@@ -58,7 +58,7 @@ Code's format, can therefore be put right later.
 | Prompts and replies: 62 MB | Tool output: 285 MB |
 | Shell commands, in full: 57 MB | Input to other tools, except the file path: 51 MB |
 | Each tool call's name, and whether it failed | Images, thinking, request records |
-| Per session: project, directory, branch, title, dates, cost, summary | |
+| Per session: project, directory, branch, title, dates, cost, summary and its headline | |
 
 Measured on 2026-12-29, subagents included, with repeated records counted once. Records are matched by `uuid`, because
 the same one can appear in several transcripts.
@@ -68,9 +68,9 @@ with a reply, 78 have none. Their cost is shown as unknown, not estimated.
 
 ## Summaries
 
-A summary is a few lines: the goal, the outcome, decisions made, and anything left undone. It is stored with the model
-and date, as a small file in the archive, so that a rebuilt database still has it. It is marked out of date if the
-session grows.
+A summary is a few lines: the goal, the outcome, decisions made, anything left undone, and a headline that names the
+session wherever it is listed. It is stored with the model and date, as a small file in the archive, so that a rebuilt
+database still has it. It is marked out of date if the session grows.
 
 - **Only on request.** `harvest` never starts one. `summarise` first shows how many sessions it would send and the
   estimated cost, and goes ahead only with `--yes`.

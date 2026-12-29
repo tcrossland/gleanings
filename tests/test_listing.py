@@ -82,6 +82,30 @@ class ListingTest(Sandbox):
         )
         self.assertEqual(snapshot(self.home), before)
 
+    def test_headline_comes_first_with_a_title_that_differs_below(self) -> None:
+        project = self.session(FIRST, "2026-01-01")
+        for headline, expected in (
+            ("Count the \x1b walruses", "Count the walruses\n    Title: Title 3\n"),
+            ("Title 3", "Title 3\n"),
+            ("", "Title 3\n"),
+        ):
+            self.summary(FIRST, project, headline=headline)
+            self.harvest()
+            for arguments in ((), ("--full",)):
+                with self.subTest(headline, arguments=arguments):
+                    out = self.listed(*arguments)
+                    self.assertIn(f"2026-01-01  {expected}    {FIRST}\n    Goal:", out)
+
+    def test_headline_of_a_session_without_a_title(self) -> None:
+        self.transcript(
+            record("user", "m", "hello", sessionId=FIRST), name=f"-made-zoo/{FIRST}.jsonl"
+        )
+        for headline, expected in (("Count them", "Count them"), ("", "(no title)")):
+            self.summary(FIRST, "-made-zoo", said="hello", headline=headline)
+            self.harvest()
+            with self.subTest(headline):
+                self.assertIn(f"  {expected}\n    {FIRST}\n", self.listed())
+
     def test_full_gives_the_lists(self) -> None:
         self.both(FIRST, "2026-01-01")
         self.harvest()

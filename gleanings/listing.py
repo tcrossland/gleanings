@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from gleanings.outcome import shorten
-from gleanings.search import one_line
+from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
     Summary,
@@ -130,6 +130,7 @@ def body(entry: Entry, full: bool) -> list[str]:
 
 
 def describe_entry(entry: Entry, full: bool, width: int) -> str:
+    name, *below = names(entry.title, entry.summary.headline)
     wrapped = (
         textwrap.fill(
             one_line(line),
@@ -139,10 +140,9 @@ def describe_entry(entry: Entry, full: bool, width: int) -> str:
             break_long_words=False,  # names and paths stay whole, to be copied or searched for
             break_on_hyphens=False,
         )
-        for line in body(entry, full)
+        for line in (*below, entry.session, *body(entry, full))
     )
-    heading = f"{entry.ended[:10]}  {one_line(entry.title) or '(no title)'}"
-    return "\n".join((heading, f"    {entry.session}", *wrapped))
+    return "\n".join((f"{entry.ended[:10]}  {name}", *wrapped))
 
 
 def counted(number: int, one: str, several: str) -> str:

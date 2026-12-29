@@ -49,8 +49,10 @@ python3.15 -m gleanings search walrus census --project zoo --since 2026-01-01
 ```
 
 This lists up to ten sessions, best match first, with the date, title, directory, a matching extract and the session's
-id. It looks for any of the words, in any form (`delete` also finds `deleted`), and rarer words count for more. A whole
-question works too. It can only find words that were used, so if a search fails, try another name for the thing.
+id. A session whose summary has a headline (see below) is listed by that, with its title underneath.
+
+The search looks for any of the words, in any form (`delete` also finds `deleted`), and rarer words count for more. A
+whole question works too. It can only find words that were used, so if a search fails, try another name for the thing.
 
 `--project` takes part of a project's path, and `--since` leaves out sessions that ended before a date.
 Dates are in UTC, so a session late in the evening can show the day before or after.
@@ -69,8 +71,9 @@ installed and signed in, and the cost goes wherever your use of Claude Code does
 and replies as they are in the database, with known kinds of credential masked. Some will be missed. Commands, tool
 output and subagents' text aren't sent.
 
-A summary gives the goal, the outcome, the decisions made and what was left undone. It is written by a model, so check
-anything that matters against the session.
+A summary gives the goal, the outcome, the decisions made, what was left undone, and a headline of a few words to tell
+the session apart from others. It is written by a model, so check anything that matters against the session. Summaries
+written before headlines were added have none, and still work.
 
 The list of what was left undone is the least reliable part. In a trial on ten sessions on 2026-12-29, about a quarter of
 the items listed by Claude Haiku 5.5, the default, weren't open. Claude Sonnet 5.6 made no such mistake, but listed
@@ -95,14 +98,18 @@ are:
 ```text
 ~/src/zoo: 1 summary, 2026-01-14
 
-2026-01-14  Count the walruses
+2026-01-14  Count the walruses and record the number
+    Title: walrus-census
     11111111-1111-1111-1111-111111111111
-    Goal: Count the walruses and record the number.
+    Goal: Find out how many walruses there are, and keep a record.
     Outcome: There are forty, now recorded in census.csv.
     Decisions: 2, left undone: 1
 
 1 summary. Every matching session has one.
 ```
+
+An entry starts with the summary's headline, then the session's title in Claude Code if that differs. Without a headline,
+it starts with the title.
 
 `--full` lists the decisions and what was left undone. `--project`, `--since` and `--until` are optional. Both dates go
 by the day a session ended, in UTC, which is also the date shown; `search` shows the day it started. Sessions run in a

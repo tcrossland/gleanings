@@ -66,11 +66,11 @@ its estimate, so allow $0.12 for one round and $0.25 for two.
 
 Model: Sonnet 5.6. The design is settled and the output is easy to check. Move up if the layout needs rethinking.
 
-- [ ] `list` and `summarise` show it as above — files: `listing.py`, `cli.py`
-- [ ] Keep it in the database, so that `search` can show it and find its words — files: `database.py`, `search.py`. The
+- [x] `list` and `summarise` show it as above — files: `listing.py`, `cli.py`
+- [x] Keep it in the database, so that `search` can show it and find its words — files: `database.py`, `search.py`. The
       tables change, so the next `harvest` rebuilds the database, which took 22 seconds when last measured
-- [ ] Tests for each command, with a headline, without one, and with a title that is the same
-- [ ] Update the README, the brief and the changelog
+- [x] Tests for each command, with a headline, without one, and with a title that is the same
+- [x] Update the README, the brief and the changelog
 - [ ] Run the Definition of Done, then `/minnel:premerge` at standard depth
 - Acceptance: a session with a headline shows it first in all three commands; one without looks as it does now; a rebuilt
   database holds the same headlines.

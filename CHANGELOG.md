@@ -11,3 +11,4 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `search` finds sessions by the words in them, with `--project` and `--since`.
 - `summarise` has a Claude model summarise sessions. It shows the estimated cost, and sends nothing without `--yes`.
 - `list` prints saved summaries by project, with `--project`, `--since`, `--until` and `--full`.
+- Each new summary has a headline, which `list`, `search` and `summarise` show above the session's title.
