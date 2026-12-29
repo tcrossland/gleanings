@@ -85,7 +85,7 @@ sessions that the Code tab still lists, it needs Claude Desktop v4.16336.0 or la
 **Model:** Sonnet 5.6. The design is settled, and a mistake can be repaired by rebuilding. Move up to Opus 5.6 if the
 masking test below fails twice. A judgement, not a measured run.
 
-- [ ] Before writing search, collect ten questions about past work from the user, each with the session that answers it.
+- [x] Before writing search, collect ten questions about past work from the user, each with the session that answers it.
       Keep them out of the repository, since they describe real work.
 - [x] Write the parser as a pure function from one line to a typed record, or to "unknown" with its type. List the
       types that are known and ignored.
@@ -98,9 +98,9 @@ masking test below fails twice. A judgement, not a measured run.
       published formats, not from another tool's source.
 - [x] Report unrecognised record types at the end of `harvest`, with counts and Claude Code versions. A line that isn't
       valid JSON is reported too, and doesn't stop the run.
-- [ ] Write `search` with `--project` and `--since`: one result per session, with the date, project, title and a
+- [x] Write `search` with `--project` and `--since`: one result per session, with the date, project, title and a
       matching extract. Treat the search text as plain words, so punctuation can't cause a syntax error.
-- [ ] Add the changelog line.
+- [x] Add the changelog line.
 
 Acceptance:
 
@@ -217,6 +217,17 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 - 2026-12-29, Stage 2 — checks run on 98786eb: `python3.15 -m unittest`, 47 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29, Stage 2 — the test of search was fixed before it was built: each of the ten questions typed as written,
+  a page of ten sessions. Nine pass. The tenth describes a product by its purpose, and its session only gives the
+  product's name. One pass rests on a corrected answer: its list of sessions had been cut short, and twelve hold the
+  answer.
+- 2026-12-29, Stage 2 — ranking was chosen on a second set as well, 150 session titles as queries, since ten questions
+  are few. Ranking a session by its one best passage, with word stemming, put the right session on the first page for
+  94%. A combined score that did as well on the ten questions managed 88%. Dropping common words made no difference.
+- 2026-12-29, Stage 2 — a search takes about 0.3 seconds. Stemming changed the index, so the next `harvest` rebuilds the
+  database, in about 19 seconds.
+- 2026-12-29, Stage 2 — checks run on a36cb3d: `python3.15 -m unittest`, 55 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
 
@@ -229,6 +240,7 @@ private, so ask for a high-depth review of both. A standard one is enough for st
 - 2026-12-29 — write tests with `unittest` — because it needs no dependency.
 - 2026-12-29 — a package of small modules instead of one file with a line limit — because the user cares about structure,
   not length, and the parts can then be read and tested apart.
+- 2026-12-29 — search matches any of the words, not all — because people type questions, and half-remember the words.
 
 ## Corrections
 
