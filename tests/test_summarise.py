@@ -135,6 +135,20 @@ class SummariseTest(Sandbox):
             (self.home / "gleanings.db").unlink()
             self.harvest()
 
+    def test_search_says_when_a_headline_is_out_of_date(self) -> None:
+        stale = "\n    Headline out of date: the session has gone on since.\n"
+        self.replies(walrus=reply(answer() + "\nHEADLINE: Census of tusked animals"))
+        self.summarise(OWN, "--yes")
+        self.assertNotIn(stale, self.run_command("search", "walruses")[1])
+        more = json.dumps(record("user", "eeeee", "and a narwhal")).encode() + b"\n"
+        self.write(SESSION, (self.source / SESSION).read_bytes() + more)
+        self.harvest()
+        self.assertIn(stale, self.run_command("search", "walruses")[1])
+        (path,) = self.archive.rglob("*.summary.json")
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"headline": ""}))
+        self.harvest()
+        self.assertNotIn(stale, self.run_command("search", "walruses")[1])
+
     def test_replaced_headline_is_no_longer_found(self) -> None:
         self.replies(walrus=reply(answer() + "\nHEADLINE: Census of tusked animals"))
         self.summarise(OWN, "--yes")

@@ -19,7 +19,8 @@ WITH found AS (
     FROM passages_index JOIN passages p ON p.id = passages_index.rowid
     WHERE passages_index MATCH :query
 )
-SELECT s.id, s.started, s.title, y.headline, s.directory, found.id, min(found.score) AS best
+SELECT s.id, s.started, s.title, y.headline, y.out_of_date, s.directory, found.id,
+    min(found.score) AS best
 FROM found JOIN sessions s ON s.id = found.session LEFT JOIN summaries y ON y.session = s.id
 WHERE {CHOSEN}
 GROUP BY s.id ORDER BY best, s.id LIMIT :page
@@ -35,6 +36,7 @@ class Result(NamedTuple):
     day: str
     title: str
     headline: str  # empty if it has none
+    out_of_date: bool  # the session has gone on since the headline was written
     directory: str
     extract: str
 
@@ -72,10 +74,19 @@ def search(
     chosen = parameters(project, since)
     found = database.execute(FIND, {"query": query, "page": PAGE} | chosen).fetchall()
     results = []
-    for session, started, title, headline, directory, passage, _ in found:
+    for session, started, title, headline, out_of_date, directory, passage, _ in found:
         (extract,) = database.execute(
             QUOTE, {"query": query, "passage": passage, "length": EXTRACT}
         ).fetchone()
-        texts = map(one_line, (title, headline, directory, extract))
-        results.append(Result(session, started[:10], *texts))
+        results.append(
+            Result(
+                session,
+                started[:10],
+                one_line(title),
+                one_line(headline),
+                bool(headline and out_of_date),
+                one_line(directory),
+                one_line(extract),
+            )
+        )
     return results

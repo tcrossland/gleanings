@@ -99,7 +99,8 @@ def report(outcome: Outcome) -> int:
 
 def describe(result: Result) -> str:
     name, *below = names(result.title, result.headline)
-    lines = (*below, shorten(result.directory), result.extract, result.session)
+    stale = "Headline out of date: the session has gone on since." if result.out_of_date else ""
+    lines = (*below, stale, shorten(result.directory), result.extract, result.session)
     return "\n    ".join((f"{result.day}  {name}", *filter(None, lines)))
 
 
