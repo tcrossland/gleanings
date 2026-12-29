@@ -6,6 +6,7 @@ check     compare every transcript with its copy, byte by byte
 search    find sessions by the words in their prompts, replies, commands and summaries
 summarise write a summary of a session with a Claude model, which costs money
 list      list the summaries that sessions already have, by project
+show      print one session in full, and the command that resumes it
 """
 
 import argparse
@@ -23,8 +24,9 @@ from pathlib import Path
 import gleanings
 from gleanings import archive, claude, database
 from gleanings.listing import describe_all, list_summaries
-from gleanings.outcome import Outcome, shorten, visible
+from gleanings.outcome import Outcome, dollars, shorten, visible
 from gleanings.search import Result, names, one_line, search
+from gleanings.showing import describe_session, find_session
 from gleanings.summaries import Summary, as_text
 from gleanings.summarise import (
     BETTER,
@@ -133,7 +135,7 @@ def run_search(options: argparse.Namespace) -> int:
     return 0 if results else 1
 
 
-def show(session: Session, summary: Summary) -> None:
+def show_summary(session: Session, summary: Summary) -> None:
     lines = [visible(line) for line in as_text(summary).splitlines()]
     name, *below = names(session.title, summary.headline)
     print(
@@ -141,10 +143,6 @@ def show(session: Session, summary: Summary) -> None:
         end="\n\n",
         flush=True,
     )
-
-
-def dollars(amount: float) -> str:
-    return f"${amount:.2f}" if amount >= 0.01 else "less than $0.01"
 
 
 def proposal(
@@ -207,7 +205,7 @@ def run_summarise(options: argparse.Namespace) -> int:
     needed = (*planned.needed, *(session for session, _ in redone))
     if options.sessions:
         for session, summary in current:
-            show(session, summary)
+            show_summary(session, summary)
     already = Counter(
         {"already up to date": len(current), "with nothing to summarise": planned.empty}
     )
@@ -233,7 +231,7 @@ def send(
         for result in results:
             costs.append(result.cost)
             if result.summary:
-                show(result.session, result.summary)
+                show_summary(result.session, result.summary)
             else:
                 problem = one_line(result.problem)
                 kept = "; its old summary is kept" if result.session.id in replaced else ""
@@ -261,6 +259,11 @@ def print_long(text: str) -> None:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
+def width() -> int:
+    """How many columns to wrap text to."""
+    return max(NARROWEST, min(shutil.get_terminal_size((WIDEST, 24)).columns, WIDEST))
+
+
 def run_list(options: argparse.Namespace) -> int:
     copies = (options.home / "archive").resolve()
     try:
@@ -273,9 +276,23 @@ def run_list(options: argparse.Namespace) -> int:
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
         print("nothing found")
         return 1
-    columns = shutil.get_terminal_size((WIDEST, 24)).columns
-    print_long(describe_all(listing, options.full, max(NARROWEST, min(columns, WIDEST))))
+    print_long(describe_all(listing, options.full, width()))
     return 0 if listing.projects and not listing.unread else 1
+
+
+def run_show(options: argparse.Namespace) -> int:
+    copies = (options.home / "archive").resolve()
+    try:
+        with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
+            record = find_session(opened, copies, options.session)
+    except (database.Unusable, sqlite3.Error) as error:
+        raise Refused(str(error)) from error
+    if not record:
+        raise Refused(f"no such session: {options.session}")
+    for line in record.unread:
+        print(visible(line), file=sys.stderr)
+    print_long(describe_session(record, options.source, copies, width()))
+    return 1 if record.unread else 0
 
 
 def folder(text: str) -> Path:
@@ -321,7 +338,9 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     lister.add_argument(
         "--full", action="store_true", help="list decisions and what was left undone, too"
     )
-    for command in (copier, checker, writer):
+    shower = add("show", run_show, "print one session in full, and the command that resumes it")
+    shower.add_argument("session", help="its id, as search and list print it")
+    for command in (copier, checker, writer, shower):
         command.add_argument(
             "--source",
             type=folder,

@@ -17,7 +17,7 @@ SUFFIX = ".summary.json"  # nothing else in the archive ends in this, as every c
 
 # What was said in a session itself. Its subagents, and what Claude Code added, are left out.
 SAID = """
-SELECT iif(role = 'assistant', 'CLAUDE', 'USER'), text FROM messages
+SELECT iif(role = 'assistant', 'CLAUDE', 'USER'), text, time FROM messages
 WHERE session = ? AND agent IS NULL AND text IS NOT NULL AND ifnull(origin, 'human') = 'human'
 ORDER BY time, id
 """
@@ -45,7 +45,7 @@ class Unread(NamedTuple):
 
 def conversation(database: sqlite3.Connection, session: str) -> str:
     """The prompts and replies of a session, masked as they are in the database."""
-    return "\n\n".join(f"{who}: {text}" for who, text in database.execute(SAID, [session]))
+    return "\n\n".join(f"{who}: {text}" for who, text, _ in database.execute(SAID, [session]))
 
 
 def fingerprint(text: str) -> str:

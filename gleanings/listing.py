@@ -129,20 +129,22 @@ def body(entry: Entry, full: bool) -> list[str]:
     return [*lines, "Out of date: the session has gone on since."] if entry.out_of_date else lines
 
 
+def indented(line: str, width: int) -> str:
+    """A line of a session's entry, wrapped."""
+    return textwrap.fill(
+        one_line(line),
+        width,
+        initial_indent="    ",
+        subsequent_indent="      ",
+        break_long_words=False,  # names and paths stay whole, to be copied or searched for
+        break_on_hyphens=False,
+    )
+
+
 def describe_entry(entry: Entry, full: bool, width: int) -> str:
     name, *below = names(entry.title, entry.summary.headline)
-    wrapped = (
-        textwrap.fill(
-            one_line(line),
-            width,
-            initial_indent="    ",
-            subsequent_indent="      ",
-            break_long_words=False,  # names and paths stay whole, to be copied or searched for
-            break_on_hyphens=False,
-        )
-        for line in (*below, entry.session, *body(entry, full))
-    )
-    return "\n".join((f"{entry.ended[:10]}  {name}", *wrapped))
+    lines = (*below, entry.session, *body(entry, full))
+    return "\n".join((f"{entry.ended[:10]}  {name}", *(indented(line, width) for line in lines)))
 
 
 def counted(number: int, one: str, several: str) -> str:

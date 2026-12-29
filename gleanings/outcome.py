@@ -24,6 +24,10 @@ def visible(text: str) -> str:
     return "".join(c if c.isprintable() else " " for c in text)
 
 
+def dollars(amount: float) -> str:
+    return f"${amount:.2f}" if amount >= 0.01 else "less than $0.01"
+
+
 def shorten(folder: str) -> str:
     """A folder's path, with ~ for the home folder."""
     home = str(Path.home())

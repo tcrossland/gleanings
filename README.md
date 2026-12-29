@@ -38,7 +38,7 @@ compares every transcript with its copy, byte by byte, and lists any that aren't
 when there are none. A session in use is listed as "grown since harvest".
 
 `--source` and `--home` change where transcripts are read from and where the archive goes. If you use them, give the
-same ones to `check` and `summarise`, and the same `--home` to `search` and `list`.
+same ones to `check`, `summarise` and `show`, and the same `--home` to `search` and `list`.
 
 ## What is kept
 
@@ -137,6 +137,21 @@ it starts with the title.
 by the day a session ended, in UTC, which is also the date shown; `search` shows the day it started. Sessions run in a
 Git worktree under `.claude/worktrees` are listed with the project it belongs to.
 
+## Show a session
+
+```bash
+gleanings show 11111111-1111-1111-1111-111111111111
+```
+
+prints one session, given its id as `search` and `list` print it: where and when it ran, what it cost, its summary if it
+has one, and what was said. Known kinds of credential are masked. Commands, tool output and subagents' text are left out.
+Times are in UTC. A session can be long, so you may want to add `| less`.
+
+It ends with the command that resumes the session in Claude Code. If the transcript has gone, that command first restores
+it from the archive to your home folder, which needs the `zstd` command.
+
+A session that was forked or resumed from another holds only what came after. `show` names the one it was made from.
+
 ## Query the database
 
 `harvest` also loads prompts, replies, shell commands and the paths of files that tools used into
@@ -160,7 +175,8 @@ Each copy is an ordinary [Zstandard](https://facebook.github.io/zstd/) file. Wit
 zstd -d --long=27 <copy>.jsonl.zst -o <session>.jsonl
 ```
 
-`claude --resume` accepts the full path of a restored file.
+`claude --resume` accepts the full path of a restored file. `gleanings show` prints both commands for a session whose
+transcript has gone.
 
 ## If `check` reports a problem
 
