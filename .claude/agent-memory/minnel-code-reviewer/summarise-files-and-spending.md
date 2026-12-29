@@ -27,6 +27,11 @@ before citing it. The four below were fixed in 8e27a79 (re-run of 2026-12-29, 00
   each label in another case, in bold and indented, after both an empty and a full list.
 - **Out of date in one command only.** On the same date `list` marked an out-of-date summary, but
   `search` led with its headline and didn't. Check what each command shows from the summary.
+- **Advice that the next command undoes.** In the `--again` review (2026-12-29, b117f12..2c91c8c)
+  `proposal` said to run long sessions with Sonnet "first". With `--again`, the original command run
+  next pays for them again and puts Haiku's summary over Sonnet's. Follow printed advice to its end in
+  a scratch copy, once with each flag, and patch `VERY_LONG` to make a short session count as long.
+  Values from summary files, such as `model`, also reach `print` there without `visible`.
 
 **Why:** summaries cost money, and `harvest` must keep working before transcripts expire.
 
