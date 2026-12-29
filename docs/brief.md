@@ -4,66 +4,99 @@
 
 ## What it is
 
-`gleanings` keeps a searchable record of Claude Code sessions after their transcripts are gone. It is one Python file
-that copies the useful text out of `~/.claude/projects` into a SQLite database, and says when the transcripts are safe
-to let expire. It never changes a transcript: Claude Code's own retention setting does the deleting.
+`gleanings` keeps Claude Code sessions after their transcripts expire. It is one Python file that does three things:
 
-It should be small enough to read in one sitting, because it reads everything and the copy it makes can't be made
-again.
+- copies each transcript, compressed, into an archive;
+- puts the useful text in a SQLite database for searching;
+- summarises a session with a Claude model, when asked.
+
+It says when a transcript is safe to let expire. It never changes one: Claude Code's own retention setting does the
+deleting. It should be small enough to read in one sitting, because it reads everything.
 
 ## Why
 
 - **Desktop sessions never expire.** Claude Code deletes a transcript after 30 days by default, but keeps those from
-  the desktop app's Code tab at any age. On the machine measured, that is 659 of 662 sessions and about 8 GB.
-- **An age limit alone loses the history.** What was asked, decided and run is worth keeping. It is also a small part
-  of the whole: about 119 MB of text.
+  the desktop app's Code tab at any age. On the machine measured, that is 659 of 662 sessions.
+- **An age limit alone loses the history.** What was asked, decided and run is worth keeping.
+- **Keeping all of it is cheap.** The transcripts take 8.6 GB, and 1.6 GB compressed.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `harvest` | Reads new and changed transcripts into the database, and reports any record type it doesn't recognise |
-| `search <text>` | Full-text search, with `--project` and `--since` filters |
-| `check` | Lists transcripts that are missing from the database or have changed since they were harvested |
+| `harvest` | Copies new and changed transcripts to the archive and updates the database |
+| `search <text>` | Full-text search over the text and summaries, with `--project` and `--since` filters |
+| `check` | Lists transcripts with no good copy: missing, changed since, or damaged |
+| `summarise <session>` | Writes a summary of one session, or of those matching `--project` and `--since` |
 
 Anything else is a query: the database opens in plain `sqlite3`, and its tables are documented in the file.
 
-## What it keeps
+## The archive
 
-| Kept | Left out |
+Each transcript is copied byte for byte into a Zstandard file (`.jsonl.zst`), under the same project and session names
+as the original. Subagent transcripts and saved tool output beside it are copied too. Claude's memory files are not,
+since they don't expire.
+
+- **Every project is copied.** At this size there is nothing to gain from choosing. A whole pass took 6 seconds on
+  2026-12-29.
+- **A copy can be used without this tool.** `zstd -d --long=27` restores the original file.
+- **A copy is proved before it counts.** It is written under a temporary name, decompressed, compared with what was
+  read, and only then renamed.
+- **History is never overwritten.** Most transcripts only grow, so a longer one replaces its copy. If the new file
+  doesn't begin with the old one's contents, both are kept.
+
+The copies are the lasting record, and the database can be rebuilt from them. A parsing mistake, or a change in Claude
+Code's format, can therefore be put right later.
+
+## The database
+
+| Kept | Left out, but in the archive |
 | --- | --- |
 | Prompts and replies: 62 MB | Tool output: 285 MB |
 | Shell commands, in full: 57 MB | Input to other tools, except the file path: 51 MB |
 | Each tool call's name, and whether it failed | Images, thinking, request records |
-| Per session: project, directory, branch, title, dates, cost | |
+| Per session: project, directory, branch, title, dates, cost, summary | |
 
-Measured on 2026-12-29 over 8.2 GB of transcripts, subagents included, with repeated records counted once.
-
-Leaving out tool output is the main trade. It is the largest part of the text and the likeliest to hold credentials.
-Without it, the record says that a command failed but not what it printed.
-
-## Rules
-
-- **Read-only.** Nothing in the code writes under `~/.claude`, and a test shows that a full run changes nothing there.
-- **Local.** No network access, background process, hooks or dependencies outside Python's standard library.
-- **Private.** The database lives outside the repository and only its owner can read it. Known credential patterns are
-  masked before text is stored. Patterns miss some, so the database is still treated as private. Test data is made up.
-- **Nothing dropped in silence.** Anthropic calls the transcript format internal and changes it between releases. An
-  unrecognised record type is counted and reported, and `check` doesn't pass a transcript that holds one until the
-  type has been added to the file as kept or ignored.
-- **Repeats are stored once.** The same record can appear in several transcripts, as when a session is copied to another
-  project folder. Records are matched by `uuid`.
-- **Harvested means unchanged since.** `check` passes a transcript only if its size and modification time match the
-  harvest.
-- **The database keeps what it has.** Harvesting never removes a session because its transcript has gone.
+Measured on 2026-12-29, subagents included, with repeated records counted once. Records are matched by `uuid`, because
+the same one can appear in several transcripts.
 
 Cost comes from the last `cost-state` record for each session id, since that record is a running total. Of 652 sessions
 with a reply, 78 have none. Their cost is shown as unknown, not estimated.
 
+## Summaries
+
+A summary is a few lines: the goal, the outcome, decisions made, and anything left undone. It is stored with the model
+and date, and marked out of date if the session grows.
+
+- **Only on request.** `harvest` never starts one. `summarise` first shows how many sessions it would send and the
+  estimated cost, and goes ahead only with `--yes`.
+- **It reads the masked text in the database**, not the archive: prompts and replies from the main session.
+- **It runs `claude -p`**, so it needs no API key of its own. The session is run with no tools and no customisations
+  (`--tools ""`, `--safe-mode`), and isn't saved (`--no-session-persistence`), so summaries don't add transcripts.
+- **Transcript text is treated as material to summarise.** With no tools, an instruction buried in it can at worst
+  spoil that summary.
+
+Claude Haiku 5.5 is the starting choice. All 662 sessions hold 71 million characters, about 28 million tokens. At list
+prices on 2026-12-29 that is between $3 and $15 to read, depending on how many sessions pass 100,000 tokens. The
+longest, at about 820,000 tokens, still fits the model's context of 1 million.
+
+## Rules
+
+- **Read-only.** `gleanings` never writes to `~/.claude/projects`, and a test shows that a full run changes nothing
+  there.
+- **Local, except for summaries.** `summarise` sends text to Anthropic. Nothing else uses the network. There is no
+  background process, no hooks, and no dependency outside Python 3.14 or later, whose standard library includes
+  Zstandard.
+- **Private.** The archive and database live outside the repository, readable only by their owner. Test data is made up.
+- **Credentials.** Known patterns are masked in the database, so they aren't shown in a search or sent for a summary.
+  Patterns miss some. The archive is an exact copy, so it holds every credential the transcripts did, and for longer.
+- **Nothing dropped in silence.** Anthropic calls the transcript format internal and changes it between releases.
+  `harvest` counts and reports any record type it doesn't recognise.
+- **Nothing expires here.** Neither the archive nor the database loses a session because its transcript has gone.
+
 ## Out of scope
 
-Deleting or rewriting transcripts, changing settings, summaries, reports, a web interface, other agents' logs, and
-Claude's memory files, which don't expire.
+Deleting or rewriting transcripts, changing settings, reports, a web interface, and other agents' logs.
 
 ## Stages
 
@@ -71,22 +104,25 @@ The model suggestions are judgements, not measured runs.
 
 | Stage | Delivers | Model |
 | --- | --- | --- |
-| 1. Harvest and check | The parser, tables, masking and both commands, with tests | Opus 5.6: a mistake here is permanent once transcripts expire |
-| 2. Search | The search command | Sonnet 5.6: a settled design that is easy to check |
+| 1. Archive | Copying in `harvest`, and `check`, with tests | Opus 5.6: a mistake here is permanent once transcripts expire |
+| 2. Database and search | The parser, tables, masking and `search` | Sonnet 5.6: the archive makes mistakes repairable. Up a model if masking proves hard |
+| 3. Summaries | `summarise`, tried on ten sessions of different lengths | Opus 5.6 to write the prompt and judge the results |
+
+Stage 1 is useful alone: once `check` passes, an age limit can be set.
 
 ## Done when
 
 - `check` passes every transcript that isn't in use, or gives the reason it can't.
+- A session is restored from the archive byte for byte, and `claude --resume` opens it.
+- Deleting the database and rebuilding it from the archive gives the same contents, apart from summaries.
 - Ten questions about past work, written before search is built, are answered from the database alone.
-- A session is still found after a copy of its transcript is harvested and then deleted.
-- A full harvest takes under a minute, and one with nothing new under 5 seconds. Both are targets: a parallel scan of
-  the same files took 6 seconds without writing anything.
+- Ten summaries have been read against their sessions, with no invented outcome.
+- A full harvest takes under a minute, and one with nothing new under 5 seconds.
 - The file is under about 500 lines. If it can't be, something is cut before the limit is raised.
 
 ## Open questions
 
-1. **Can the tool output go?** Once a transcript expires, its output and images are gone and the session can't be
-   resumed. If that is too much to lose for some projects, compressed copies of their transcripts are the simplest
-   answer.
-2. **What age limit?** 60 days is a starting point. The setting is `desktopSessionCleanupPeriodDays`; which Claude Code
+1. **What age limit?** 60 days is a starting point. The setting is `desktopSessionCleanupPeriodDays`; which Claude Code
    version it needs is still to be checked.
+2. **Should summaries survive a rebuild?** They are the only thing in the database that costs money to make again.
+   Saving each as a small file in the archive would keep them.

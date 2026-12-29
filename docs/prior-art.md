@@ -3,8 +3,7 @@
 2026-12-29. Existing tools that archive or search Claude Code transcripts, compared with [the brief](brief.md).
 
 **Decision: build a small tool.** Several projects do more than the brief asks. None of those examined is small enough
-to read in full while also keeping sessions after their transcripts expire, masking credentials before storing them and
-recording cost.
+to read in full while also keeping exact copies of transcripts, masking credentials in search and recording cost.
 
 ## How this was checked
 
@@ -30,9 +29,10 @@ fit.
 
 ## The three closest
 
-**claude-vault** has nearly the brief's shape: a single program that copies prompts, replies and commands into SQLite
-with full-text search, and stores repeats once. It is about 3,500 lines of Rust. It records no cost or failed calls, and
-no masking of credentials was found. It is the one to use if building proves not worth it.
+**claude-vault** has nearly the brief's shape: a single program that copies prompts, replies and commands into
+SQLite with full-text search, and stores repeats once. It is about 3,500 lines of Rust. It keeps text, not the
+original transcripts, records no cost or failed calls, and no masking of credentials was found. It is the one to use
+if building proves not worth it.
 
 **agentsview** covers the most: search, cost, subagents, failed calls and summaries. It is also a background process, a
 web interface and desktop apps for many agents, with 53 minor versions since February 2026. Its security policy says to
