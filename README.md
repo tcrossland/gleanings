@@ -121,7 +121,8 @@ Nothing is tried a second time unless you run the command again.
 gleanings ls --since 7d
 ```
 
-prints one line for each session of the last week, across projects, in the order in which they ended:
+prints one line for each session that ended today or in the seven days before, across projects, in the order in which
+they ended:
 
 ```text
 2026-01-14  11111111  zoo     Count the walruses and record the number

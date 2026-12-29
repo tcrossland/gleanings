@@ -136,9 +136,10 @@ def run_check(options: argparse.Namespace) -> int:
 
 
 def run_search(options: argparse.Namespace) -> int:
+    filters = chosen(options)
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            results = search(opened, " ".join(options.words), *chosen(options))
+            results = search(opened, " ".join(options.words), *filters)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     print("\n\n".join(map(describe, results)) or "nothing found")
@@ -289,10 +290,10 @@ def width() -> int:
 
 
 def run_list(options: argparse.Namespace) -> int:
-    copies = (options.home / "archive").resolve()
+    filters, copies = chosen(options), (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            listing = list_summaries(opened, copies, *chosen(options))
+            listing = list_summaries(opened, copies, *filters)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     for line in listing.unread:

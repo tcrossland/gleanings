@@ -1,5 +1,6 @@
 """Choosing sessions by date, which works the same way in every command that does."""
 
+import re
 import unittest
 from datetime import UTC, date, datetime
 from unittest import mock
@@ -129,6 +130,33 @@ class ChoosingTest(Sandbox):
             with self.subTest(command):
                 err = self.refused(*command, "--since", "2026-01-11", "--until", "2026-01-10")
                 self.assertIn("--since 2026-01-11 is later than --until 2026-01-10", err)
+
+    def test_dates_in_the_wrong_order_are_refused_before_the_database_is_opened(self) -> None:
+        self.home = self.root / "nothing here"
+        for command in (("ls",), ("search", "walruses"), ("summarise",)):
+            with self.subTest(command):
+                err = self.refused(*command, "--since", "1d", "--until", "7d")
+                self.assertIn("is later than", err)
+
+    def test_summarise_takes_sessions_in_the_order_in_which_they_ended(self) -> None:
+        early = "40000000-0000-0000-0000-000000000000"  # starts before all others, and ends last
+        times = ("2026-01-01T00:00:00Z", "2026-01-12T00:00:00Z")
+        said = [
+            record("user", f"{at}{early}", "hello", sessionId=early, cwd="/made/zoo", timestamp=at)
+            for at in times
+        ]
+        self.transcript(*said, name=f"-made-zoo/{early}.jsonl")
+        for id_ in ENDS:
+            self.summary(id_)
+        path = self.archive / "-made-zoo" / f"{early}.summary.json"
+        source = fingerprint("USER: hello\n\nUSER: hello")
+        store(path, Summary(early, "2026-03-01T00:00:00Z", "made-up", source, "g", "o", (), ()))
+        self.harvest()
+        # With ids, it prints the summaries that they already have.
+        _, out, _ = self.run_command("summarise", early, LAST, NIGHT, FIRST)
+        self.assertEqual(
+            re.findall(r"^    (\d{8}-.*)$", out, re.MULTILINE), [FIRST, NIGHT, LAST, early]
+        )
 
     def test_summarise_needs_to_be_told_which_sessions(self) -> None:
         self.assertIn("give their ids, --project, --since or --until", self.refused("summarise"))
