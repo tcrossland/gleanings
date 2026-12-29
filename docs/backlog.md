@@ -19,7 +19,7 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 - (none)
 
 ## Later / maybe
-- (none)
+- [ ] Delete old sessions from the archive, only on request: list what would go and its size, delete nothing until the user confirms, and let chosen sessions be kept for longer or for good. Never part of `harvest` — feat — value: L, effort: M — why now: not yet, as nothing deletes from the archive and it takes 1.6 GB
 
 ## Parked (with reason)
 - (none)
