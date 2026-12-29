@@ -228,3 +228,7 @@ Claude Code's [settings reference](https://code.claude.com/docs/en/settings-refe
 Before you set or lower a limit, run `harvest` and then `check`. Go ahead only if `check` lists nothing except sessions
 in use and symlinks whose targets you have harvested separately. After that, run `harvest` more often than the shortest
 limit, or sessions will be deleted before they are copied.
+
+## Licence
+
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

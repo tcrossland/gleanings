@@ -19,3 +19,4 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `show` prints one session's details, summary and conversation, and the command that resumes it.
 - `show` and `summarise` accept the first few characters of a session's id.
 - Each new summary has a headline, which `list`, `search` and `summarise` show above the session's title.
+- `gleanings` is licensed under the Apache License 2.0.

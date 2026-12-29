@@ -3,6 +3,8 @@ name = "gleanings"
 version = "0.0.0" # nothing has been released yet
 description = "Keep Claude Code sessions after their transcripts expire."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.15"
 dependencies = [] # the standard library only: see CLAUDE.md
 
