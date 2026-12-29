@@ -173,6 +173,8 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   folder are copied too. The tool is 294 lines, which leaves about 200 for stages 2 and 3.
 - 2026-12-29, Stage 1 — after the fixes, on 8,420 real files: a full harvest took 9.4 seconds, `check` 5.6 seconds with
   every copy good, and a harvest with nothing new 0.8 seconds. The source folder was unchanged.
+- 2026-12-29, Stage 1 — checks run on b65f347: `python3.15 -m unittest`, 27 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
 
