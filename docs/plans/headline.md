@@ -1,6 +1,6 @@
 # Plan: a headline for each summary, and an offer to rename the session   (approved 2026-12-29)
 
-**Status:** in progress — Stages 1 and 2 of 3 done, Stage 3 not started
+**Status:** in progress — Stage 3 of 3
 
 ## Goal
 
@@ -75,7 +75,7 @@ Model: Sonnet 5.6. The design is settled and the output is easy to check. Move u
 - Acceptance: a session with a headline shows it first in all three commands; one without looks as it does now; a rebuilt
   database holds the same headlines.
 
-## Stage 3 — Offer to rename   [not started]
+## Stage 3 — Offer to rename   [current]
 
 Model: Opus 5.6, as it is the only code that writes to Claude Code's own files. Nothing would move it down.
 
