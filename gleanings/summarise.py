@@ -89,15 +89,15 @@ FORM = re.compile(
 QUOTED = re.compile(r"""\*\*([^*]+)\*\*|"([^"]+)"|'([^']+)'|“([^“”]+)”|‘([^‘’]+)’""")
 
 SESSIONS = f"""
-SELECT s.id, s.project, substr(s.started, 1, 10), ifnull(s.title, '') FROM sessions s
-WHERE {CHOSEN} ORDER BY s.started, s.id
+SELECT s.id, s.project, substr(s.ended, 1, 10), ifnull(s.title, '') FROM sessions s
+WHERE {CHOSEN} ORDER BY s.ended, s.id
 """
 
 
 class Session(NamedTuple):
     id: str
     project: str
-    day: str
+    day: str  # when it ended
     title: str
     text: str  # the conversation
 
@@ -125,6 +125,7 @@ def plan(
     ids: Sequence[str] = (),
     project: str = "",
     since: date = date.min,
+    until: date = date.max,
 ) -> Plan:
     """Sort the sessions that match, limited to some ids if any are given, by what each needs.
 
@@ -135,7 +136,7 @@ def plan(
     summaries = {one.session: one for one in found}
     needed, current, empty, seen = [], [], 0, set()
     for id_, folder, day, title in database.execute(
-        SESSIONS, parameters(project, since)
+        SESSIONS, parameters(project, since, until)
     ).fetchall():
         if ids and id_ not in ids:
             continue

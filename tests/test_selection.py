@@ -1,0 +1,134 @@
+"""Choosing sessions by date, which works the same way in every command that does."""
+
+import unittest
+from datetime import UTC, date, datetime
+from unittest import mock
+
+from gleanings.selection import as_day
+from gleanings.summaries import Summary, fingerprint, store
+from tests.support import Sandbox, record
+
+TODAY = date(2026, 1, 17)
+# A session ends on each of these days. The middle one started the day before.
+ENDS = {
+    "10000000-0000-0000-0000-000000000000": "2026-01-09",
+    "20000000-0000-0000-0000-000000000000": "2026-01-10",
+    "30000000-0000-0000-0000-000000000000": "2026-01-11",
+}
+FIRST, NIGHT, LAST = ENDS
+
+
+class DayTest(unittest.TestCase):
+    def test_forms(self) -> None:
+        for text, expected in (
+            ("2026-01-02", date(2026, 1, 2)),
+            ("today", TODAY),
+            ("Yesterday", date(2026, 1, 16)),
+            ("0d", TODAY),
+            ("7d", date(2026, 1, 10)),
+            ("17d", date(2025, 12, 31)),
+            ("2w", date(2026, 1, 3)),
+            ("2W", date(2026, 1, 3)),
+        ):
+            with self.subTest(text):
+                self.assertEqual(as_day(text, TODAY), expected)
+
+    def test_anything_else_is_refused(self) -> None:
+        for text in (
+            "",
+            "7",
+            "d",
+            "-7d",
+            "1.5d",
+            "7 d",
+            "7days",
+            "1m",
+            "٧d",
+            "tomorrow",
+            "2026-02-30",
+            "999999d",
+            "99999999999w",
+            "9" * 5000 + "d",
+        ):
+            with self.subTest(text[:20]), self.assertRaises(ValueError):
+                as_day(text, TODAY)
+
+
+class ChoosingTest(Sandbox):
+    def setUp(self) -> None:
+        super().setUp()
+        for id_, day in ENDS.items():
+            started = "2026-01-09T23:50:00Z" if id_ == NIGHT else f"{day}T00:00:00Z"
+            here = {"sessionId": id_, "cwd": "/made/zoo"}
+            self.transcript(
+                record("user", f"a{id_}", "Count the walruses", timestamp=started, **here),
+                record("user", f"b{id_}", "Thanks", timestamp=f"{day}T23:59:59.500Z", **here),
+                name=f"-made-zoo/{id_}.jsonl",
+            )
+        self.harvest()
+
+    def summary(self, id_: str) -> None:
+        said = fingerprint("USER: Count the walruses\n\nUSER: Thanks")
+        path = self.archive / "-made-zoo" / f"{id_}.summary.json"
+        store(path, Summary(id_, "2026-03-01T00:00:00Z", "made-up", said, "Count", "Forty", (), ()))
+
+    def listed(self, *arguments: str) -> set[str]:
+        """The sessions that ls lists, by the start of their ids."""
+        _, out, _ = self.run_command("ls", *arguments)
+        return {id_ for id_ in ENDS if f"  {id_[:8]}  " in out}
+
+    def found(self, *arguments: str) -> set[str]:
+        _, out, _ = self.run_command("search", "walruses", *arguments)
+        return {id_ for id_ in ENDS if id_ in out}
+
+    def test_commands_choose_the_same_sessions(self) -> None:
+        for arguments, expected in (
+            (("--since", "2026-01-10"), {NIGHT, LAST}),
+            (("--until", "2026-01-10"), {FIRST, NIGHT}),
+            (("--until", "2026-01-09"), {FIRST}),
+            (("--since", "2026-01-10", "--until", "2026-01-10"), {NIGHT}),
+            (("--since", "2026-01-12"), set()),
+            (("--until", "2026-01-08"), set()),
+        ):
+            with self.subTest(arguments):
+                self.assertEqual(self.listed(*arguments), expected)
+                self.assertEqual(self.found(*arguments), expected)
+                _, out, _ = self.run_command("summarise", *arguments)
+                if expected:
+                    self.assertIn(f"text of {len(expected)} session(s)", out)
+                else:
+                    self.assertEqual(out, "nothing done\n")
+
+    def test_date_printed_is_the_day_a_session_ended(self) -> None:
+        self.summary(NIGHT)
+        self.harvest()
+        for arguments in (
+            ("ls", "--project", "zoo", "--since", "2026-01-10", "--until", "2026-01-10"),
+            ("search", "walruses", "--since", "2026-01-10", "--until", "2026-01-10"),
+            ("summarise", NIGHT),
+            ("show", NIGHT),
+        ):
+            with self.subTest(arguments):
+                self.assertEqual(self.run_command(*arguments)[1][:12], "2026-01-10  ")
+        shown = self.run_command("show", NIGHT)[1]
+        self.assertIn("From 2026-01-09 23:50 to 2026-01-10 23:59 UTC", shown)
+
+    def test_days_ago_are_counted_from_today_in_utc(self) -> None:
+        clock = mock.Mock(now=mock.Mock(return_value=datetime(2026, 1, 17, 0, 30, tzinfo=UTC)))
+        with mock.patch("gleanings.cli.datetime", clock):
+            self.assertEqual(self.listed("--since", "1w"), {NIGHT, LAST})
+            self.assertEqual(self.listed("--until", "7d"), {FIRST, NIGHT})
+        clock.now.assert_called_with(UTC)
+
+    def test_dates_that_are_refused(self) -> None:
+        for command in (("ls",), ("search", "walruses"), ("summarise",)):
+            for option in ("--since", "--until"):
+                with self.subTest(command=command, option=option):
+                    err = self.refused(*command, option, "1m\x1b")
+                    self.assertIn(f"{option}: '1m ' isn't a date such as", err)
+            with self.subTest(command):
+                err = self.refused(*command, "--since", "2026-01-11", "--until", "2026-01-10")
+                self.assertIn("--since 2026-01-11 is later than --until 2026-01-10", err)
+
+    def test_summarise_needs_to_be_told_which_sessions(self) -> None:
+        self.assertIn("give their ids, --project, --since or --until", self.refused("summarise"))

@@ -57,15 +57,22 @@ holds exact copies. Only your user account can read it, but it isn't encrypted.
 gleanings search walrus census --project zoo --since 2026-01-01
 ```
 
-This lists up to ten sessions, best match first, with the date, title, directory, a matching extract and the session's
-id. A session whose summary has a headline (see below) is listed by that, with its title underneath, and
+This lists up to ten sessions, best match first, with the day each ended, its title, directory, a matching extract and
+its id. A session whose summary has a headline (see below) is listed by that, with its title underneath, and
 marked if the session has gone on since.
 
 The search looks for any of the words, in most forms (`delete` also finds `deleted`), and rarer words count for more. A
 whole question works too. It can only find words that were used, so if a search fails, try another name for the thing.
 
-`--project` takes part of a project's path, and `--since` leaves out sessions that ended before a date.
-Dates are in UTC, so a session late in the evening can show the day before or after.
+`search`, `summarise` and `ls` all take these options:
+
+- `--project` takes part of a project's path.
+- `--since` and `--until` take the first and last day to include. A session belongs to the day it ended, which is the
+  date that every command prints for it.
+
+A day can be a date such as `2026-01-31`, `today`, `yesterday`, or a number of days or weeks ago: `7d` or `2w`. Days are
+in UTC, so a session late in the evening can show the day before or after, and `today` can be yesterday or tomorrow
+where you are.
 
 ## Summarise
 
@@ -74,8 +81,8 @@ gleanings summarise --project zoo --since 2026-01-01
 ```
 
 says how many sessions match and roughly what summarising them would cost, and sends nothing. Add `--yes` to go ahead.
-You can give session ids, as `search` prints them, instead of `--project` and `--since` or with them. The first few
-characters of an id, four or more, are enough here and for `show` if they fit only one session.
+You can give session ids, as `search` prints them, instead of `--project`, `--since` and `--until` or with them. The
+first few characters of an id, four or more, are enough here and for `show` if they fit only one session.
 
 **This sends text to Anthropic.** It is the only command that uses the network. It runs `claude`, so you need Claude Code
 installed and signed in, and the cost goes wherever your use of Claude Code does. What it sends is the session's prompts
@@ -111,10 +118,10 @@ Nothing is tried a second time unless you run the command again.
 ## List sessions
 
 ```bash
-gleanings ls --since 2026-01-01 --until 2026-01-31
+gleanings ls --since 7d
 ```
 
-prints one line for each session, across projects, in the order in which they ended:
+prints one line for each session of the last week, across projects, in the order in which they ended:
 
 ```text
 2026-01-14  11111111  zoo     Count the walruses and record the number
@@ -146,9 +153,9 @@ title in Claude Code is given too, if it differs from the headline:
 
 `gleanings ls -ll` lists the decisions and what was left undone as well.
 
-`--project`, `--since` and `--until` are optional. Both dates go by the day a session ended, in UTC, which is also the
-date shown; `search` shows the day it started. Sessions run in a Git worktree under `.claude/worktrees` are listed with
-the project it belongs to. `gleanings list` is another name for `gleanings ls`. Neither sends anything.
+`--project`, `--since` and `--until` work as they do in `search`, and without them every session is listed. Sessions run
+in a Git worktree under `.claude/worktrees` are listed with the project it belongs to. `gleanings list` is another name
+for `gleanings ls`. Neither sends anything.
 
 ## Show a session
 

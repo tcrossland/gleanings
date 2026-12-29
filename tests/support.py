@@ -73,14 +73,25 @@ class Sandbox(unittest.TestCase):
         os.utime(path, (self.clock, self.clock))
         return path
 
-    def run_command(self, command: str, *others: str) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
+    def with_folders(self, command: str, *others: str) -> list[str]:
         folders = ["--home", str(self.home)]
         if command in ("harvest", "check", "summarise"):
             folders += ["--source", str(self.source)]
+        return [command, *folders, *others]
+
+    def run_command(self, command: str, *others: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = main([command, *folders, *others])
+            code = main(self.with_folders(command, *others))
         return code, out.getvalue(), err.getvalue()
+
+    def refused(self, command: str, *others: str) -> str:
+        """What a command says when it refuses to run."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
+            main(self.with_folders(command, *others))
+        self.assertEqual(stopped.exception.code, 2)
+        return err.getvalue()
 
     def harvest(self) -> str:
         code, out, err = self.run_command("harvest")

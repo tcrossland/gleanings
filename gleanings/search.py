@@ -40,7 +40,7 @@ found AS (
     SELECT p.session, p.id, sum(words.score) AS score
     FROM words JOIN passages p ON p.id = words.id GROUP BY p.id
 )
-SELECT s.id, s.started, s.title, y.headline, y.out_of_date, s.directory, found.id,
+SELECT s.id, s.ended, s.title, y.headline, y.out_of_date, s.directory, found.id,
     min(found.score) AS best
 FROM found JOIN sessions s ON s.id = found.session LEFT JOIN summaries y ON y.session = s.id
 WHERE {CHOSEN}
@@ -54,7 +54,7 @@ WHERE passages_index MATCH :query AND rowid = :passage
 
 class Result(NamedTuple):
     session: str
-    day: str
+    day: str  # when it ended
     title: str
     headline: str  # empty if it has none
     out_of_date: bool  # the session has gone on since the headline was written
@@ -133,7 +133,11 @@ def names(title: str, headline: str) -> tuple[str, ...]:
 
 
 def search(
-    database: sqlite3.Connection, text: str, project: str = "", since: date = date.min
+    database: sqlite3.Connection,
+    text: str,
+    project: str = "",
+    since: date = date.min,
+    until: date = date.max,
 ) -> list[Result]:
     """The sessions that match best, best first."""
     words = re.findall(r"\w+", text)
@@ -142,16 +146,16 @@ def search(
     wanted = matches(database, words)
     query = " OR ".join(match.query for match in wanted)
     given = {"wanted": json.dumps([match._asdict() for match in wanted]), "page": PAGE}
-    found = database.execute(FIND, given | parameters(project, since)).fetchall()
+    found = database.execute(FIND, given | parameters(project, since, until)).fetchall()
     results = []
-    for session, started, title, headline, out_of_date, directory, passage, _ in found:
+    for session, ended, title, headline, out_of_date, directory, passage, _ in found:
         (extract,) = database.execute(
             QUOTE, {"query": query, "passage": passage, "length": EXTRACT}
         ).fetchone()
         results.append(
             Result(
                 session,
-                started[:10],
+                ended[:10],
                 one_line(title),
                 one_line(headline),
                 bool(headline and out_of_date),

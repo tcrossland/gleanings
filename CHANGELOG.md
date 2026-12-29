@@ -4,10 +4,16 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+### Added
+
+- `search` and `summarise` take `--until`, as `ls` does.
+- `--since` and `--until` also take `today`, `yesterday`, `7d` or `2w`.
+
 ### Changed
 
 - `gleanings ls` is another name for `list`. Both now print one line for each session, as `list --short` did.
 - `ls -l` prints summaries by project, as `list` did, and `ls -ll` replaces `list --full`. `--short` and `--full` are gone.
+- `search`, `summarise` and `show` print the day a session ended, as `ls` does, not the day it started.
 
 ## [0.1.0] - 2026-12-29
 

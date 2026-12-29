@@ -18,7 +18,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import closing, contextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import gleanings
@@ -27,6 +27,7 @@ from gleanings.ids import FEWEST, starting
 from gleanings.listing import describe_all, describe_briefly, list_summaries
 from gleanings.outcome import Outcome, dollars, shorten, visible
 from gleanings.search import Result, names, one_line, search
+from gleanings.selection import as_day
 from gleanings.showing import describe_session, find_session
 from gleanings.summaries import Summary, as_text
 from gleanings.summarise import (
@@ -110,6 +111,13 @@ def report(outcome: Outcome) -> int:
     return 1 if outcome.problems else 0
 
 
+def chosen(options: argparse.Namespace) -> tuple[str, date, date]:
+    """The project and dates that sessions are chosen by."""
+    if options.since > options.until:
+        raise Refused(f"--since {options.since} is later than --until {options.until}")
+    return options.project, options.since, options.until
+
+
 def describe(result: Result) -> str:
     name, *below = names(result.title, result.headline)
     stale = "Headline out of date: the session has gone on since." if result.out_of_date else ""
@@ -130,7 +138,7 @@ def run_check(options: argparse.Namespace) -> int:
 def run_search(options: argparse.Namespace) -> int:
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            results = search(opened, " ".join(options.words), options.project, options.since)
+            results = search(opened, " ".join(options.words), *chosen(options))
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     print("\n\n".join(map(describe, results)) or "nothing found")
@@ -201,15 +209,16 @@ def whole_id(opened: sqlite3.Connection, given: str) -> str:
 def run_summarise(options: argparse.Namespace) -> int:
     if options.again and not options.sessions:  # a second try would pay for every one again
         raise Refused("--again needs the ids of the sessions to summarise again")
-    if not (options.sessions or options.project or options.since > date.min):
-        raise Refused("say which sessions: give their ids, --project or --since")
+    filters = chosen(options)
+    if not options.sessions and filters == ("", date.min, date.max):
+        raise Refused("say which sessions: give their ids, --project, --since or --until")
     if options.source.exists():  # sessions can still be summarised once their transcripts have gone
         check_apart(options.source, options.home)
     path, copies = options.home / "gleanings.db", (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(path)) as opened:
             ids = [whole_id(opened, given) for given in options.sessions]
-            planned = plan(opened, copies, ids, options.project, options.since)
+            planned = plan(opened, copies, ids, *filters)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     if planned.unknown:
@@ -283,7 +292,7 @@ def run_list(options: argparse.Namespace) -> int:
     copies = (options.home / "archive").resolve()
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
-            listing = list_summaries(opened, copies, options.project, options.since, options.until)
+            listing = list_summaries(opened, copies, *chosen(options))
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     for line in listing.unread:
@@ -318,6 +327,15 @@ def run_show(options: argparse.Namespace) -> int:
 
 def folder(text: str) -> Path:
     return Path(text).expanduser().resolve()
+
+
+def day(text: str) -> date:
+    try:
+        return as_day(text, datetime.now(UTC).date())
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"'{visible(text)}' isn't a date such as 2026-01-31, today, yesterday, 7d or 2w"
+        ) from error
 
 
 def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
@@ -379,18 +397,19 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         command.add_argument("--project", default="", help="part of the project folder's path")
         command.add_argument(
             "--since",
-            type=date.fromisoformat,
+            type=day,
             default=date.min,
-            metavar="YYYY-MM-DD",
-            help="leave out sessions that ended before this",
+            metavar="DATE",
+            help="leave out sessions that ended before this day: YYYY-MM-DD, today, yesterday, or "
+            "a number of days or weeks ago, such as 7d or 2w",
         )
-    lister.add_argument(
-        "--until",
-        type=date.fromisoformat,
-        default=date.max,
-        metavar="YYYY-MM-DD",
-        help="leave out sessions that ended after this",
-    )
+        command.add_argument(
+            "--until",
+            type=day,
+            default=date.max,
+            metavar="DATE",
+            help="leave out sessions that ended after this day",
+        )
     return parser, parser.parse_args(arguments)
 
 

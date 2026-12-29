@@ -4,7 +4,7 @@ import contextlib
 import io
 from unittest import mock
 
-from gleanings.cli import main, show_summary
+from gleanings.cli import show_summary
 from gleanings.summaries import Summary
 from gleanings.summarise import Session
 from tests.support import Sandbox, record
@@ -23,13 +23,6 @@ class IdsTest(Sandbox):
     def add(self, id_: str) -> None:
         said = record("user", f"message-{id_}", f"about {id_}", sessionId=id_)
         self.transcript(said, name=f"-made-up-project/{id_}.jsonl")
-
-    def refused(self, *arguments: str) -> str:
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
-            main([*arguments, "--home", str(self.home)])
-        self.assertEqual(stopped.exception.code, 2)
-        return err.getvalue()
 
     def test_start_of_an_id_is_enough_to_show_a_session(self) -> None:
         for start in ("abcde1", FIRST[:-1], FIRST):

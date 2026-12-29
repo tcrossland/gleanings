@@ -204,7 +204,7 @@ def describe_session(record: Record, source: Path, archive: Path, width: int) ->
     name, *_ = names(record.title, record.summary.headline if record.summary else "")
     parts = (
         "\n".join(
-            (f"{record.started[:10]}  {name}", *(indented(one, width) for one in details(record)))
+            (f"{record.ended[:10]}  {name}", *(indented(one, width) for one in details(record)))
         ),
         "\n".join(indented(line, width) for line in summarised(record)),
         *(exchanges(record.said) or ["Nothing was said in it."]),

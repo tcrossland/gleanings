@@ -1,6 +1,6 @@
 # Plan: command-line usability, for 0.2.0   (approved 2026-12-29)
 
-**Status:** in progress — Stage 2 of 4, not started
+**Status:** in progress — Stage 3 of 4, not started
 
 ## Goal
 
@@ -79,22 +79,22 @@ measured run.
 - Acceptance: on the real database, `ls`, `ls -l` and `ls -ll` print exactly what 0.1.0's `list --short`, `list` and
   `list --full` do; `list` prints what `ls` does; `--short` and `--full` are refused.
 
-## Stage 2 — The same dates everywhere   [current]
+## Stage 2 — The same dates everywhere   [done 2026-12-29]
 
 Model: Sonnet 5.6. One parser and one existing condition, both easy to test. A judgement, not a measured run.
 
-- [ ] Write the parser as a pure function of the text and today's date. It refuses what it can't read, a number of days
+- [x] Write the parser as a pure function of the text and today's date. It refuses what it can't read, a number of days
       too large for a date included — files: `selection.py`, `cli.py`
-- [ ] Give `search` and `summarise` `--until`, and refuse dates in the wrong order — files: `search.py`, `summarise.py`,
+- [x] Give `search` and `summarise` `--until`, and refuse dates in the wrong order — files: `search.py`, `summarise.py`,
       `cli.py`
-- [ ] Print the day a session ended in `search`, `summarise` and `show` — files: `search.py`, `summarise.py`,
+- [x] Print the day a session ended in `search`, `summarise` and `show` — files: `search.py`, `summarise.py`,
       `showing.py`
-- [ ] Tests: each form, each refusal, both ends of a range, a session that runs past midnight in all four commands
-- [ ] Update the README, the brief and the changelog
+- [x] Tests: each form, each refusal, both ends of a range, a session that runs past midnight in all four commands
+- [x] Update the README, the brief and the changelog
 - Acceptance: for the same `--project`, `--since` and `--until`, `search`, `summarise` and `list` choose from the same
   sessions, and every date printed falls inside the range asked for.
 
-## Stage 3 — Highlighting   [not started]
+## Stage 3 — Highlighting   [current]
 
 Model: Opus 5.6. The look is a visual judgement, and there are many places where an escape code could go wrong. A
 judgement, not a measured run.
