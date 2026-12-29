@@ -234,7 +234,7 @@ def add_summaries(
             for one in found
         ],
     )
-    return unread
+    return tuple(one.line for one in unread)
 
 
 def load(archive: Path, database: sqlite3.Connection) -> Outcome:

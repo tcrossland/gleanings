@@ -204,12 +204,75 @@ class ListingTest(Sandbox):
                 all(len(line) <= 60 for line in self.listed().splitlines() if name not in line)
             )
 
+    def test_very_narrow_terminal_still_gets_whole_words(self) -> None:
+        project = self.session(FIRST, "2026-01-01")
+        self.summary(FIRST, project, goal="Count every walrus in the zoo.")
+        self.harvest()
+        with mock.patch.dict(os.environ, COLUMNS="3"):
+            self.assertIn("    Goal: Count every walrus in the zoo.\n", self.listed())
+
+    def test_title_is_printed_without_control_characters(self) -> None:
+        project = self.both(FIRST, "2026-01-01").parent.name
+        self.transcript(
+            record("user", "m", "hello", sessionId=FIRST, cwd="/made/zoo"),
+            {"type": "custom-title", "customTitle": "Red \x1b[31m\nzoo", "sessionId": FIRST},
+            name=f"{project}/{FIRST}.jsonl",
+        )
+        self.harvest()
+        self.assertIn("  Red [31m zoo\n", self.listed())
+
+    def test_home_folder_is_shortened(self) -> None:
+        self.both(FIRST, "2026-01-01", "/made/tom/zoo")
+        self.both(SECOND, "2026-01-02", "/made/tomcat/zoo")
+        self.harvest()
+        with mock.patch.object(Path, "home", return_value=Path("/made/tom")):
+            out = self.listed()
+        self.assertIn("~/zoo: 1 summary", out)
+        self.assertIn("/made/tomcat/zoo: 1 summary", out)
+
+    def test_folders_that_share_a_name_are_listed_by_it(self) -> None:
+        self.both(FIRST, "2026-01-01", "/made/my.zoo")
+        self.both(SECOND, "2026-01-02", "/made/my-zoo")
+        self.harvest()
+        self.assertTrue(self.listed().startswith("-made-my-zoo: 2 summaries"))
+
+    def test_unreadable_folder_is_reported(self) -> None:
+        self.both(FIRST, "2026-01-01")
+        closed = self.both(SECOND, "2026-01-02", "/made/shop").parent
+        self.harvest()
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        code, out, err = self.run_command("list")
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "summaries not loaded: archive/-made-shop: Permission denied\n")
+        self.assertIn("1 matching session has none.", out)
+        self.assertIn("summaries not loaded", self.run_command("summarise", SECOND)[2])
+        self.listed("--project", "zoo")  # which reports nothing, as none is missing there
+
+    def test_unreadable_archive_is_reported(self) -> None:
+        self.both(FIRST, "2026-01-01")
+        self.harvest()
+        self.archive.chmod(0)
+        self.addCleanup(self.archive.chmod, 0o700)
+        code, _, err = self.run_command("list")
+        self.assertEqual((code, err), (1, "summaries not loaded: archive: Permission denied\n"))
+
+    def test_summary_of_a_session_not_in_the_database_is_counted(self) -> None:
+        project = self.both(FIRST, "2026-01-01").parent.name
+        self.summary(SECOND, project)
+        self.harvest()
+        stray = "1 more is for sessions not in the database."
+        self.assertIn(stray, self.listed())
+        self.assertNotIn(stray, self.listed("--project", "zoo"))
+
     def test_reader_that_stops_early_is_not_an_error(self) -> None:
         project = self.session(FIRST, "2026-01-01")
-        self.summary(FIRST, project, goal="word " * 100_000)
-        self.harvest()
         command = [sys.executable, "-m", "gleanings", "list", "--home", str(self.home)]
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as running:
-            running.stdout.readline()
-            running.stdout.close()
-            self.assertEqual(running.stderr.read(), b"")
+        for words in (1, 100_000):  # less than Python holds back before it writes, and more
+            self.summary(FIRST, project, goal="word " * words)
+            self.harvest()
+            unread, output = os.pipe()
+            os.close(unread)
+            with self.subTest(words), open(output, "wb") as closed:
+                ran = subprocess.run(command, stdout=closed, stderr=subprocess.PIPE, check=False)
+                self.assertEqual((ran.returncode, ran.stderr), (0, b""))

@@ -3,6 +3,7 @@
 import re
 import sqlite3
 import textwrap
+from collections import Counter
 from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -15,8 +16,8 @@ from gleanings.summaries import (
     as_text,
     conversation,
     fingerprint,
-    problems_with,
     read_all,
+    reasons,
 )
 
 SESSIONS = f"""
@@ -25,6 +26,7 @@ WHERE {CHOSEN} ORDER BY s.ended, s.id
 """
 
 DIRECTORIES = "SELECT DISTINCT project, ifnull(directory, '') FROM sessions"
+EVERY = "SELECT id FROM sessions"
 
 
 class Entry(NamedTuple):
@@ -44,6 +46,7 @@ class Listing(NamedTuple):
     projects: tuple[Project, ...]  # the one used last comes last
     missing: int  # sessions that could have a summary, and don't
     empty: int  # sessions where nothing was said
+    strays: int  # summaries of sessions that the database lacks, if every session was asked for
     unread: tuple[str, ...]  # a line for each missing only because its summary can't be read
 
 
@@ -67,9 +70,15 @@ def home_project(project: str, directory: str) -> tuple[str, str]:
 
 
 def find_folders(database: sqlite3.Connection) -> dict[str, str]:
-    """The folder of each project, by name, where any of its sessions gives it away."""
-    found = (home_project(*row) for row in database.execute(DIRECTORIES).fetchall())
-    return {name: folder for name, folder in found if folder}
+    """The folder of each project, by name, where its sessions give it away.
+
+    Claude Code has one name for folders such as my.zoo and my-zoo, and so takes them for one
+    project. A name that turns out to stand for several is left out.
+    """
+    found = {home_project(*row) for row in database.execute(DIRECTORIES).fetchall()}
+    known = [(name, folder) for name, folder in found if folder]
+    times = Counter(name for name, _ in known)
+    return {name: folder for name, folder in known if times[name] == 1}
 
 
 def list_summaries(
@@ -79,7 +88,7 @@ def list_summaries(
     since: date = date.min,
     until: date = date.max,
 ) -> Listing:
-    """The summaries of the sessions that match, from the files, which hold every one."""
+    """The summaries of the sessions that match, from the files, as the database may lack some."""
     found, problems = read_all(archive)
     summaries = {one.session: one for one in found}
     entries: dict[str, list[Entry]] = {}
@@ -99,7 +108,11 @@ def list_summaries(
     folders = find_folders(database)
     projects = [Project(folders.get(key, key), tuple(listed)) for key, listed in entries.items()]
     projects.sort(key=lambda one: one.entries[-1].ended)
-    return Listing(tuple(projects), len(missing), empty, problems_with(missing, problems))
+    strays = 0
+    if chosen == parameters():  # as there is no telling whether a stray matches anything narrower
+        strays = len(summaries.keys() - {id_ for (id_,) in database.execute(EVERY)})
+    unread = reasons(set(missing), problems)
+    return Listing(tuple(projects), len(missing), empty, strays, unread)
 
 
 def body(entry: Entry, full: bool) -> list[str]:
@@ -160,6 +173,10 @@ def totals(listing: Listing) -> str:
         )
     if not (listing.missing or listing.empty):
         parts.append("Every matching session has one.")
+    if listing.strays:
+        parts.append(
+            f"{counted(listing.strays, 'more is', 'more are')} for sessions not in the database."
+        )
     return " ".join(parts)
 
 

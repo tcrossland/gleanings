@@ -15,8 +15,8 @@ from gleanings.summaries import (
     conversation,
     fingerprint,
     place,
-    problems_with,
     read_all,
+    reasons,
     store,
 )
 
@@ -133,7 +133,7 @@ def plan(
         else:
             needed.append(session)
     unknown = tuple(id_ for id_ in ids if id_ not in seen)
-    unread = problems_with((session.id for session in needed), problems)
+    unread = reasons({session.id for session in needed}, problems)
     return Plan(tuple(needed), tuple(current), empty, unknown, unread)
 
 

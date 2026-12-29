@@ -213,7 +213,7 @@ def run_list(options: argparse.Namespace) -> int:
         raise Refused(str(error)) from error
     for line in listing.unread:
         print(visible(line), file=sys.stderr)
-    if not (listing.projects or listing.missing or listing.empty):
+    if not (listing.projects or listing.missing or listing.empty or listing.strays):
         print("nothing found")
         return 1
     columns = shutil.get_terminal_size((WIDEST, 24)).columns

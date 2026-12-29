@@ -151,6 +151,7 @@ None of these affects the copies in the archive.
 - `archived, but not in the database` names something in a transcript that `gleanings` doesn't recognise, usually
   because Claude Code's format has changed. The rest of that transcript is loaded.
 - `summary not loaded` names a summary's file that is damaged. Delete it, and run `summarise` for that session again.
+- `summaries not loaded` names a folder in the archive that can't be read. Check its permissions, and run `harvest` again.
 - `the database wasn't updated` gives the reason. If the file is damaged, delete `gleanings.db` and run `harvest` again.
 
 ## Let transcripts expire

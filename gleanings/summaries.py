@@ -8,9 +8,10 @@ import hashlib
 import json
 import os
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 SUFFIX = ".summary.json"  # nothing else in the archive ends in this, as every copy ends in .zst
 
@@ -32,6 +33,13 @@ class Summary:
     outcome: str
     decisions: tuple[str, ...]
     undone: tuple[str, ...]
+
+
+class Unread(NamedTuple):
+    """Something in the archive that couldn't be read when looking for summaries."""
+
+    session: str | None  # None for a folder, as it could hold the summary of any session
+    line: str  # what to say about it
 
 
 def conversation(database: sqlite3.Connection, session: str) -> str:
@@ -104,20 +112,42 @@ def read(path: Path) -> Summary:
         raise ValueError(f"not a summary: {error}") from error
 
 
-def read_all(archive: Path) -> tuple[list[Summary], tuple[str, ...]]:
-    """The latest summary of each session, and a line for each file that can't be read."""
-    summaries, problems = [], []
-    for path in sorted(archive.glob(f"*/*{SUFFIX}")):
+def find(archive: Path) -> tuple[list[Path], tuple[Unread, ...]]:
+    """The summaries' files, and what couldn't be looked in for them."""
+    paths, problems = [], []
+
+    def entries(folder: Path) -> list[Path]:
+        try:
+            return sorted(folder.iterdir())
+        except NotADirectoryError:
+            return []
+        except OSError as error:
+            name = folder.relative_to(archive.parent)
+            problems.append(Unread(None, f"summaries not loaded: {name}: {error.strerror}"))
+            return []
+
+    for folder in entries(archive):
+        paths += [path for path in entries(folder) if path.name.endswith(SUFFIX)]
+    return paths, tuple(problems)
+
+
+def read_all(archive: Path) -> tuple[list[Summary], tuple[Unread, ...]]:
+    """The latest summary of each session, and what couldn't be read."""
+    paths, unread = find(archive)
+    summaries, problems = [], list(unread)
+    for path in paths:
         try:
             summaries.append(read(path))
         except (OSError, ValueError) as error:
-            problems.append(f"summary not loaded: {path.relative_to(archive)}: {error}")
+            line = f"summary not loaded: {path.relative_to(archive)}: {error}"
+            problems.append(Unread(path.name.removesuffix(SUFFIX), line))
     # There are two when a session's project has changed since the first was made.
     latest = {one.session: one for one in sorted(summaries, key=lambda one: one.created)}
     return list(latest.values()), tuple(problems)
 
 
-def problems_with(sessions: Iterable[str], problems: tuple[str, ...]) -> tuple[str, ...]:
-    """Those of the lines from read_all that are about the summaries of some sessions."""
-    names = [f"/{session}{SUFFIX}: " for session in sessions]
-    return tuple(line for line in problems if any(name in line for name in names))
+def reasons(sessions: Collection[str], unread: tuple[Unread, ...]) -> tuple[str, ...]:
+    """A line for each thing unread that may be why some sessions seem to have no summary."""
+    return tuple(
+        one.line for one in unread if sessions and (one.session is None or one.session in sessions)
+    )
