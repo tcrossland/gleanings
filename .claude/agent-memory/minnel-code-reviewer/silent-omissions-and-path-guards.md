@@ -38,6 +38,9 @@ applies before citing it. All three were fixed in b65f347, and reverting each fi
   out as another folder. It also went to the directory a session was last in, which is often below the
   project's folder. Run printed commands on made-up folders with odd names, and with `cwd` in a subfolder.
 - **`is_file` again.** On the same date `showing.resume` said that an unreadable transcript "has gone".
+- **Those are fixed in 1001588** (re-run of 2026-12-29), except where a session last ran outside its
+  project's folder: `resume` then falls back to that last directory without saying so. When a fix looks something
+  up, count in the database (read-only, numbers only) how often the lookup fails, and check what happens then.
 
 **Why:** the user will let transcripts expire on the strength of `check`, so a silent omission or a
 wrong replacement is permanent loss.

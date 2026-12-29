@@ -27,6 +27,7 @@ SELECT project, ifnull(directory, ''), ifnull(branch, ''), ifnull(title, ''), st
     ifnull(cost_incomplete, 0)
 FROM sessions WHERE id = ?
 """
+DIRECTORIES = "SELECT DISTINCT ifnull(directory, '') FROM sessions WHERE project = ?"
 ANCESTORS = """
 SELECT ancestor, ancestor IN (SELECT id FROM sessions) FROM ancestors WHERE session = ?
 ORDER BY ancestor
@@ -51,12 +52,23 @@ class Record(NamedTuple):
     ended: str
     cost: float | None  # None if it isn't known
     cost_incomplete: bool
+    folder: str  # its project's, or empty if that can't be told
     # The sessions it was forked, resumed or otherwise made from, and whether the database has each.
     ancestors: tuple[tuple[str, bool], ...]
     summary: Summary | None
     out_of_date: bool  # the session has gone on since its summary
     said: tuple[Said, ...]
     unread: tuple[str, ...]  # a line for each thing unread that could hold its summary
+
+
+def find_folder(database: sqlite3.Connection, project: str, directory: str) -> str:
+    """The folder of a session's project, from the directory that the session was last in, or else
+    from its other sessions', unless they point to several. Empty if it can't be told."""
+    if folder := own_folder(project, directory):
+        return folder
+    others = {own_folder(project, other) for (other,) in database.execute(DIRECTORIES, [project])}
+    found = others - {""}
+    return found.pop() if len(found) == 1 else ""
 
 
 def find_session(database: sqlite3.Connection, archive: Path, session: str) -> Record | None:
@@ -70,6 +82,7 @@ def find_session(database: sqlite3.Connection, archive: Path, session: str) -> R
     return Record(
         session,
         *row,
+        folder=find_folder(database, *row[:2]),
         ancestors=tuple(
             (name, bool(known)) for name, known in database.execute(ANCESTORS, [session])
         ),
@@ -85,7 +98,10 @@ def minute(time: str) -> str:
 
 
 def quoted(text: str) -> str:
-    """Text quoted for a shell, with escapes for anything that can't be printed as it is."""
+    """Text quoted for a shell, with escapes for anything that can't be printed as it is.
+
+    Those work in bash and zsh, but not in every shell.
+    """
     if visible(text) == text:
         return shlex.quote(text)
     escaped = (
@@ -120,12 +136,14 @@ def resume(record: Record, source: Path, archive: Path) -> str:
     """
     name = Path(record.project) / f"{record.id}.jsonl"
     transcript, copy = source / name, copy_path(archive, name)
-    folder = own_folder(record.project, record.directory) or record.directory
-    there = bool(folder) and Path(folder).is_dir()
-    go = f"cd {typed(Path(folder))} && " if there else ""
-    where = (
-        "" if there else ", run this in the folder where it should go on, as its own wasn't found"
-    )
+    if record.folder and Path(record.folder).is_dir():
+        go, where = f"cd {typed(Path(record.folder))} && ", ""
+    elif record.directory and Path(record.directory).is_dir():
+        go = f"cd {typed(Path(record.directory))} && "
+        where = " in the folder it was last in, as its project's wasn't found"
+    else:
+        go = ""
+        where = ", run this in the folder where it should go on, as its own can't be opened"
     try:
         expired = has_gone(transcript)
         lost = expired and has_gone(copy)

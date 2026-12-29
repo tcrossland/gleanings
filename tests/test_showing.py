@@ -9,7 +9,7 @@ from unittest import mock
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import OWN, SESSION, Sandbox, call, record, snapshot
 
-OTHER = "22222222-2222-2222-2222-222222222222"
+OTHER, THIRD, FOURTH = ("-".join(n * size for size in (8, 4, 4, 4, 12)) for n in "234")
 SAID = "USER: Which walrus?\n\nCLAUDE: Looking.\n\nCLAUDE: def feed():\n\treturn 1\n\nUSER: Thanks"
 
 
@@ -105,7 +105,7 @@ def feed():
 
 Thanks
 
-To resume it:
+To resume it in the folder it was last in, as its project's wasn't found:
 cd ~/'my zoo' && claude --resume {self.root}/{transcript}
 """,
         )
@@ -187,7 +187,7 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
             (tools / name).write_text(f"#!/bin/sh\n{script}\n")
             (tools / name).chmod(0o755)
         done = subprocess.run(
-            ["/bin/sh", "-c", self.show(session).splitlines()[-1]],
+            ["/bin/bash", "-c", self.show(session).splitlines()[-1]],
             cwd=folder,
             env=os.environ | {"PATH": f"{tools}:/usr/bin:/bin"},
             capture_output=True,
@@ -209,6 +209,31 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
         self.assertEqual(self.resumed(self.root, OTHER)[0], self.folder)
         inside.mkdir()
         self.assertEqual(self.resumed(self.root, OTHER)[0], self.folder)
+
+    def test_command_when_the_session_ended_outside_its_project(self) -> None:
+        project = "".join(c if c.isalnum() else "-" for c in str(self.folder))
+        outside = self.user / "elsewhere"
+        outside.mkdir()
+        self.other(project, cwd=str(outside))
+        last = "To resume it in the folder it was last in, as its project's wasn't found:\n"
+        self.assertIn(last, self.show(OTHER))
+        self.assertEqual(self.resumed(self.root, OTHER)[0], outside)
+        inside = record("user", "third", "Hello", sessionId=THIRD, cwd=str(self.folder / "aviary"))
+        self.transcript(inside, name=f"{project}/{THIRD}.jsonl")
+        self.harvest()
+        self.assertIn("To resume it:\n", self.show(OTHER))
+        self.assertEqual(self.resumed(self.root, OTHER)[0], self.folder)
+
+    def test_folders_that_share_a_name_are_not_guessed_between(self) -> None:
+        for id_, name in ((OTHER, "my-zoo"), (THIRD, "my.zoo"), (FOURTH, "last")):
+            (self.root / name).mkdir()
+            said = record("user", f"in-{name}", "Hello", sessionId=id_, cwd=str(self.root / name))
+            project = "".join(c if c.isalnum() else "-" for c in str(self.root / "my-zoo"))
+            self.transcript(said, name=f"{project}/{id_}.jsonl")
+        self.harvest()
+        for id_, name in ((OTHER, "my-zoo"), (THIRD, "my.zoo"), (FOURTH, "last")):
+            self.assertEqual(self.resumed(self.root, id_)[0], self.root / name)
+            self.assertEqual("it was last in" in self.show(id_), id_ == FOURTH)
 
     def test_command_copes_with_any_name(self) -> None:
         for name in (
@@ -241,7 +266,7 @@ cd ~/'my zoo' && claude --resume {self.root}/{transcript}
 
     def test_command_when_the_folder_has_gone(self) -> None:
         self.folder.rmdir()
-        self.assertIn("as its own wasn't found:\n", self.show())
+        self.assertIn("as its own can't be opened:\n", self.show())
         self.assertEqual(self.resumed(self.root)[:2], (self.root, self.source / SESSION))
 
     def test_command_when_the_transcript_has_gone(self) -> None:
