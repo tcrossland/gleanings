@@ -143,7 +143,8 @@ class Sandbox(unittest.TestCase):
         return self.write(name, b"".join(json.dumps(item).encode() + b"\n" for item in records))
 
     def pad(self, path: Path, size: int) -> None:
-        """Bring a transcript up to a size, unless it is larger already."""
+        """Add a line that brings a transcript up to a size, if there is room for one."""
         contents, filler = path.read_bytes(), b'{"type":"mode"%s}\n'
-        spaces = b" " * (size - len(contents) - len(filler % b""))
-        self.write(str(path.relative_to(self.source)), contents + filler % spaces)
+        room = size - len(contents) - len(filler % b"")
+        if room >= 0:
+            self.write(str(path.relative_to(self.source)), contents + filler % (b" " * room))
