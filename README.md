@@ -69,7 +69,8 @@ and replies as they are in the database, with known kinds of credential masked. 
 output and subagents' text aren't sent.
 
 A summary gives the goal, the outcome, the decisions made and what was left undone. It is written by a model, so check
-anything that matters against the session. `--model` chooses another model.
+anything that matters against the session. The list of what was left undone is the least reliable part, and can include
+things that were finished. `--model` chooses another model.
 
 Each one is kept as a small `.summary.json` file beside the session's copy in the archive, and `search` looks through them
 too. A session that already has one is skipped, unless it has changed since. To have a summary written again, delete its

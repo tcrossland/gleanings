@@ -1,6 +1,6 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3, built, trial on ten sessions done
+**Status:** in progress — Stage 3 of 3, built, two trials on ten sessions done, review to do
 <!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
 
 ## Goal
@@ -303,6 +303,19 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - The two longest sessions' summaries miss large pieces of work, and the longest one's goal describes only its last
     third.
   - A database rebuilt from the archive held the same ten summaries, none out of date.
+- 2026-12-29, Stage 3 — the same ten again, with instructions that ask for the whole session and for less padding. This
+  corrects the note above about `--json-schema`: when the model gets the form wrong, claude sends the text again. One
+  session of 20,000 characters was sent several times and still had no summary. The summary is now asked for in plain
+  text and sent once. The eight shorter sessions were then summarised a third time that way, for $0.013 against an
+  estimate of $0.017. The two longest keep their summaries from the second run, $0.30 against $0.29. The second and
+  third runs cost $0.34 together.
+  - Read against their sessions, the five longest by subagents again: one decision is invented, a passing remark given as
+    settled. That is one failure in ten, so Sonnet 5.6 still isn't tried.
+  - The wrong outcome of the first trial is gone, and the two longest cover more, though the longest still misses the
+    largest change to real data. Two others are better, and one is worse.
+  - "Left undone" is still the weak part: 7 of 34 items weren't open. The README says so.
+- 2026-12-29, Stage 3 — checks run on the commit that asks for plain text: `python3.15 -m unittest`, 91 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
 
