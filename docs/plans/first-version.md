@@ -1,0 +1,162 @@
+# Plan: first version   (approved 2026-12-29)
+
+**Status:** in progress — Stage 1 of 3
+<!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
+
+## Goal
+
+Build `gleanings` as [the brief](../brief.md) describes it: an archive of compressed transcripts, a searchable database
+built from the archive, and summaries on request. Each stage merges on its own and is useful without the next.
+
+## Out of scope
+
+- Everything the brief rules out.
+- Deleting anything, including old copies in the archive.
+- Packaging and installation. It runs as `python3.15 gleanings.py`.
+- Scheduling. The user runs `harvest`.
+
+## Design
+
+**Files.** `gleanings.py` holds the whole tool and `test_gleanings.py` the tests. By default the output goes to
+`~/.local/share/gleanings/`: `archive/` for the copies and `gleanings.db` for the database. `--source` and `--home`
+change where it reads and writes, which is how the tests run.
+
+**One direction.** Transcripts are copied to the archive, and the database is built from the archive. Nothing but the
+copying step reads `~/.claude/projects`, apart from `check`. A rebuild therefore uses the same code as a normal run.
+
+**No list of what has been copied.** Each copy describes itself: its Zstandard header holds the original's size, and
+its modification time is set to the original's. `harvest` uses those two to skip unchanged files. `check` doesn't trust
+them: it decompresses each copy and compares it with the original, byte by byte.
+
+**Size.** The brief's limit is about 500 lines. A rough budget is 180 for stage 1, 220 for stage 2 and 100 for stage 3,
+tests apart. These are guesses.
+
+---
+
+## Stage 1 — Archive and check   [current]
+
+**Model:** Opus 5.6. A mistake here is permanent once transcripts expire. A judgement, not a measured run.
+
+- [ ] Find the files: every regular file below a project folder except its `memory/` folder and `.DS_Store`. Symlinks
+      aren't followed. Files that sit beside transcripts, such as saved tool output, are included.
+- [ ] Copy a file: read it as far as its size when opened, compress it to a temporary file in the destination folder,
+      flush it to disk, decompress it and compare it with what was read, set its modification time, then rename it.
+- [ ] Handle a changed file. If the new contents begin with the old, the new copy replaces the old one. If not, the old
+      copy is renamed with the date and kept.
+- [ ] Skip and report a file that disappears or can't be read, and carry on. Finish with a non-zero exit code.
+- [ ] Take a lock, so that two harvests can't run at once. Create folders and files readable only by their owner.
+- [ ] Write `check`: list each source file with no copy, a copy that differs or a copy that won't decompress. Exit 0
+      only when there are none. A file that has grown since its harvest is listed apart, as needing another harvest.
+- [ ] Refuse to run when the output folder is inside the source folder.
+- [ ] Write tests on made-up files in temporary folders, a failure part-way through a copy among them.
+- [ ] Add a README that says what it is, how to run it and how to restore a transcript with `zstd`.
+- [ ] Add the changelog line.
+
+Acceptance:
+
+- After a harvest of the real transcripts, `check` lists only sessions in use.
+- A snapshot of paths, sizes, modification times and hashes under the source folder is the same before and after a test
+  run. On the real folder, the same holds apart from sessions in use.
+- Tests show that a transcript cut short, one rewritten from the start and one deleted each leave the older contents in
+  the archive.
+- Killing a harvest part-way leaves no partial copy under a final name, and the next run completes.
+- `zstd -d --long=27` restores the largest transcript, and `cmp` finds no difference.
+- `claude --resume <path>` opens a transcript restored to a temporary folder. The user checks this one, since it starts
+  a session.
+- A full harvest takes under a minute, and one with nothing new under 5 seconds, both timed on the real transcripts.
+
+**After this stage** the user can decide on an age limit. The setting is `desktopSessionCleanupPeriodDays`, in user
+settings. A transcript is deleted once it is older than both that and `cleanupPeriodDays`, which is 30 by default. For
+sessions that the Code tab still lists, it needs Claude Desktop v4.16336.0 or later (Claude Code documentation, read
+2026-12-29). `check` should pass immediately before the setting is added.
+
+## Stage 2 — Database and search   [not started]
+
+**Model:** Sonnet 5.6. The design is settled, and a mistake can be repaired by rebuilding. Move up to Opus 5.6 if the
+masking test below fails twice. A judgement, not a measured run.
+
+- [ ] Before writing search, collect ten questions about past work from the user, each with the session that answers it.
+      Keep them out of the repository, since they describe real work.
+- [ ] Write the parser as a pure function from one line to a typed record, or to "unknown" with its type. List the
+      types that are known and ignored.
+- [ ] Create the tables: `sessions`, `messages`, `calls`, `files` (what has been read from the archive, and how far)
+      and a full-text index over messages, commands and summaries. Document them in the file's opening comment.
+- [ ] Load from the archive, older copies included, storing each `uuid` once. Reload a copy only when it has changed.
+- [ ] Take cost from the last `cost-state` record of each session id. Leave it empty when there is none.
+- [ ] Link subagent text to its parent session.
+- [ ] Mask known credential patterns in every text field before it is stored. Write the patterns from the providers'
+      published formats, not from another tool's source.
+- [ ] Report unrecognised record types at the end of `harvest`, with counts and Claude Code versions. A line that isn't
+      valid JSON is reported too, and doesn't stop the run.
+- [ ] Write `search` with `--project` and `--since`: one result per session, with the date, project, title and a
+      matching extract. Treat the search text as plain words, so punctuation can't cause a syntax error.
+- [ ] Add the changelog line.
+
+Acceptance:
+
+- Building the database twice from the same archive gives the same rows.
+- The database holds every `uuid` that a separate count finds in the archive's `user` and `assistant` records.
+- For ten sessions, cost matches the last `cost-state` record. One of them is a session with copies in two project
+  folders, and one has no record and shows as unknown.
+- Nine of the ten questions are answered from the first page of results. The tenth has an explanation.
+- `betterleaks`, run on an export of the database's text, finds nothing that isn't a false positive. Its report stays on
+  the machine.
+- A made-up credential of each masked kind is absent from the database file itself, not only from search results.
+- A transcript with an invented record type is archived and loaded, and the type is reported.
+- A harvest that includes the database still meets the times in stage 1. If it can't, the measured time is recorded and
+  the user decides.
+
+## Stage 3 — Summaries   [not started]
+
+**Model:** Opus 5.6 to write the prompt and compare the results. The summaries themselves start on Haiku 5.5, and the
+trial decides whether that is good enough. A judgement, not a measured run.
+
+- [ ] First run `claude -p` by hand with `--tools ""`, `--safe-mode` and `--no-session-persistence` on made-up text.
+      Confirm that the flags work together and that no transcript is added. If one is, stop and choose another way.
+- [ ] Select sessions by id, or by `--project` and `--since`. Skip those with an up-to-date summary.
+- [ ] Without `--yes`, print the number of sessions, the model and the estimated cost, and send nothing. The estimate
+      uses prices written in the file with the date they were read.
+- [ ] Build the input from the masked text in the database, passed on standard input and never as an argument. Mark it
+      as material to summarise.
+- [ ] Ask for four parts: goal, outcome, decisions and what was left undone. Allow "not clear from the transcript".
+- [ ] Store each summary in the archive as a small file with the model, date and a hash of the text it was made from.
+      The database loads it from there, so a rebuild keeps it. Mark it out of date when the hash no longer matches.
+- [ ] Carry on after a failed session, report it, and don't store an empty or partial summary.
+- [ ] Add the changelog line.
+
+Acceptance:
+
+- Tests use a stand-in for `claude`, and show that nothing is started without `--yes`.
+- No file is added under `~/.claude/projects` by a real run, sessions in use apart.
+- Ten sessions, from short to the longest, are summarised with Haiku 5.5. Each summary is read against its session.
+  None invents an outcome or a decision.
+- If more than one fails, the same ten are run on Sonnet 5.6, and the user chooses the default from the results and
+  costs.
+- The estimate for those ten is within 50% of the cost that `claude` reports.
+- Text in a made-up session that tells the model to do something else doesn't change the form of its summary.
+- Deleting the database and running `harvest` brings the summaries back.
+
+---
+
+## Before each merge
+
+Run the Definition of Done, then `/minnel:premerge`. Stages 1 and 2 handle data that can't be made again or that may be
+private, so ask for a high-depth review of both. A standard one is enough for stage 3.
+
+## Deviations
+
+- (none)
+
+## Decisions
+
+- 2026-12-29 — build the database from the archive, not from the transcripts — because a rebuild then uses the same path
+  as a normal run, and works after the transcripts have gone.
+- 2026-12-29 — `check` compares contents instead of trusting sizes and dates — because deletion depends on its answer.
+  Reading and compressing everything took 6 seconds, so the cost is small.
+- 2026-12-29 — keep summaries as files in the archive — because they are the only part that costs money to make again.
+  This answers the brief's second open question.
+- 2026-12-29 — write tests with `unittest` — because it needs no dependency.
+
+## Corrections
+
+- (none)

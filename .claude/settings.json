@@ -1,0 +1,5 @@
+{
+  "env": {
+    "MINNEL_CHECK_COMMAND": "case \"$MINNEL_EDITED_FILE\" in *.py) uvx ruff@0.17.8 check \"$MINNEL_EDITED_FILE\" ;; esac"
+  }
+}

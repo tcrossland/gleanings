@@ -1,6 +1,6 @@
 # Brief: gleanings
 
-2026-12-29. Status: proposed.
+2026-12-29. Status: accepted. The plan is [plans/first-version.md](plans/first-version.md).
 
 ## What it is
 
@@ -66,7 +66,8 @@ with a reply, 78 have none. Their cost is shown as unknown, not estimated.
 ## Summaries
 
 A summary is a few lines: the goal, the outcome, decisions made, and anything left undone. It is stored with the model
-and date, and marked out of date if the session grows.
+and date, as a small file in the archive, so that a rebuilt database still has it. It is marked out of date if the
+session grows.
 
 - **Only on request.** `harvest` never starts one. `summarise` first shows how many sessions it would send and the
   estimated cost, and goes ahead only with `--yes`.
@@ -85,7 +86,7 @@ longest, at about 820,000 tokens, still fits the model's context of 1 million.
 - **Read-only.** `gleanings` never writes to `~/.claude/projects`, and a test shows that a full run changes nothing
   there.
 - **Local, except for summaries.** `summarise` sends text to Anthropic. Nothing else uses the network. There is no
-  background process, no hooks, and no dependency outside Python 3.14 or later, whose standard library includes
+  background process, no hooks, and no dependency outside Python 3.15 or later, whose standard library includes
   Zstandard.
 - **Private.** The archive and database live outside the repository, readable only by their owner. Test data is made up.
 - **Credentials.** Known patterns are masked in the database, so they aren't shown in a search or sent for a summary.
@@ -114,15 +115,13 @@ Stage 1 is useful alone: once `check` passes, an age limit can be set.
 
 - `check` passes every transcript that isn't in use, or gives the reason it can't.
 - A session is restored from the archive byte for byte, and `claude --resume` opens it.
-- Deleting the database and rebuilding it from the archive gives the same contents, apart from summaries.
+- Deleting the database and rebuilding it from the archive gives the same contents, summaries included.
 - Ten questions about past work, written before search is built, are answered from the database alone.
 - Ten summaries have been read against their sessions, with no invented outcome.
 - A full harvest takes under a minute, and one with nothing new under 5 seconds.
 - The file is under about 500 lines. If it can't be, something is cut before the limit is raised.
 
-## Open questions
+## Open question
 
-1. **What age limit?** 60 days is a starting point. The setting is `desktopSessionCleanupPeriodDays`; which Claude Code
-   version it needs is still to be checked.
-2. **Should summaries survive a rebuild?** They are the only thing in the database that costs money to make again.
-   Saving each as a small file in the archive would keep them.
+**What age limit?** 60 days is a starting point. The setting is `desktopSessionCleanupPeriodDays`, in user settings. For
+sessions that the Code tab still lists, it needs Claude Desktop v4.16336.0 or later.
