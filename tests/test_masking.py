@@ -56,6 +56,6 @@ class MaskingTest(unittest.TestCase):
         ]
         for text in texts:
             with self.subTest(text[:50]):
-                started = time.perf_counter()
+                started = time.process_time()  # not counting time that other programs take
                 mask(text)
-                self.assertLess(time.perf_counter() - started, 1)
+                self.assertLess(time.process_time() - started, 1)
