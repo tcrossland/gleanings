@@ -56,9 +56,11 @@ def search(
     query = as_query(text)
     if not query:
         return []
-    found = database.execute(
-        FIND, {"query": query, "project": project, "since": since.isoformat(), "page": PAGE}
-    ).fetchall()
+    filters = {
+        "project": project.rstrip("/"),  # a shell adds one when it completes a folder's name
+        "since": since.isoformat(),
+    }
+    found = database.execute(FIND, {"query": query, "page": PAGE} | filters).fetchall()
     results = []
     for session, started, title, directory, passage, _ in found:
         (extract,) = database.execute(

@@ -1,11 +1,12 @@
 """What search finds, and in what order."""
 
 from pathlib import Path
+from unittest import mock
 
 from gleanings.search import PAGE
 from tests.support import OWN, Sandbox, call, record
 
-OTHER = "22222222-2222-2222-2222-222222222222"
+OTHER = "00000000-0000-0000-0000-000000000000"  # sorts before OWN, which must not matter
 
 
 class SearchTest(Sandbox):
@@ -44,6 +45,10 @@ class SearchTest(Sandbox):
             out, f"2026-01-01  Sea animals\n    /made/up\n    make otter-count\n    {OWN}\n"
         )
 
+    def test_home_folder_is_shortened(self) -> None:
+        with mock.patch.object(Path, "home", return_value=Path("/made")):
+            self.assertIn("\n    ~/up\n", self.run_command("search", "otter")[1])
+
     def test_session_with_the_best_passage_comes_first_and_once(self) -> None:
         self.assertEqual(self.found("walrus"), [OWN, OTHER])
         self.assertEqual(self.found("walrus", "adopt", "otter"), [OWN, OTHER])
@@ -71,6 +76,7 @@ class SearchTest(Sandbox):
     def test_filters(self) -> None:
         self.assertEqual(self.found("walrus", "--project", "ELSEWHERE"), [OTHER])
         self.assertEqual(self.found("walrus", "--project", "up/else"), [OTHER])
+        self.assertEqual(self.found("walrus", "--project", "/made/up/elsewhere/"), [OTHER])
         self.assertEqual(self.found("walrus", "--since", "2026-02-01"), [OTHER])
         self.assertEqual(self.found("walrus", "--since", "2026-02-02"), [])
 
