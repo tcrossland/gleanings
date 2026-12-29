@@ -52,10 +52,10 @@ Model: Opus 5.6, as the wording is a judgement and the trial has to be read. A j
       the name the transcript uses, and nothing that isn't in the summary
 - [x] Tests: an answer with a headline; one without, which is kept; an old file, which is still read and not sent again;
       a list of what was left undone that doesn't swallow the headline
-- [ ] Estimate, then ask for approval to send the trial: 20 sessions without a summary, in a trial home outside the
+- [x] Estimate, then ask for approval to send the trial: 20 sessions without a summary, in a trial home outside the
       repository. Four have no title, four share one, four have a single word, and eight have a fuller title. None ran
       in a temporary folder
-- [ ] Check each headline against its session, then show the user the 20 beside their titles
+- [x] Check each headline against its session, then show the user the 20 beside their titles
 - Acceptance: all 20 answers are in the right form; at least 18 headlines are true to their session and name its main
   work; the user accepts them. If not, change the wording and send the 20 once more. If that fails too, stop and ask.
 
@@ -110,6 +110,11 @@ headlines too, is an estimated $0.53.
 ---
 
 ## Deviations
+
+- 2026-12-29 — trial, on `9026860`: 20 sessions sent to Haiku 5.5 for $0.04, against an estimate of $0.05. All 20 answers
+  were in the right form, with headlines of six to ten words. 18 were true and named the main work. One was too general,
+  and one gave a wrong link between two true facts. The ten shorter sessions were read in full; for the ten longer ones,
+  the prompts, the ending and the passages behind the headline. The stage waits for the user to accept the headlines.
 
 ## Decisions
 
