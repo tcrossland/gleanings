@@ -6,7 +6,8 @@ metadata:
 ---
 
 Patterns found in the stage 1 review (2026-12-29, range b641b21..9c66bde). Check that each still
-applies before citing it.
+applies before citing it. All three were fixed in b65f347, and reverting each fix made a test fail
+(re-run of 2026-12-29, range 9c66bde..2ef0421).
 
 - **pathlib hides errors.** `Path.is_file()`, `Path.exists()` and `Path.rglob()` turn permission
   errors into "not there". Seen in `find_files` (source side) and in `check`'s `archive.rglob`
@@ -18,9 +19,15 @@ applies before citing it.
 - **Proof against a moving target.** Transcripts change while they are read. Decisions about
   replacing a copy must compare archive files with each other, not with the live transcript. Seen
   in `copy_file` with `begins_with_copy`.
+- **Fixes that leave the README's advice behind.** Follow each row of "If `check` reports a problem"
+  on made-up files and run `check` again. On 2026-12-29 the symlink row left `check` failing for
+  good, and the "set aside" row ignored a transcript that had been rewritten as well as damaged.
+- **Behaviour recorded in the plan but not tested.** Compare the plan's Deviations with the tests.
+  On 2026-12-29, copying files directly under the source folder had none.
 
 **Why:** the user will let transcripts expire on the strength of `check`, so a silent omission or a
 wrong replacement is permanent loss.
 
 **How to apply:** for each new walk, predicate or guard, probe it with a made-up folder: mode 0600,
-mode 0, a symlink, a path in different case, a file changed between two steps.
+mode 0, a symlink, a named pipe, a path in different case, a file changed between two steps. Revert
+each fix in a scratch copy to see whether a test notices.

@@ -41,7 +41,8 @@ class Damaged(Exception):
 def find_files(root: Path) -> tuple[list[Path], list[str]]:
     """Every file under root, relative to it, and a line for each thing left out unread.
 
-    Claude's memory folders and .DS_Store files are left out without a line. Symlinks aren't
+    Two things have no line: .DS_Store, and a "memory" folder one level down, which is where
+    Claude keeps its notes when root is the folder of projects. Symlinks aren't
     followed, but they are reported, so that nothing is missed in silence.
     """
     files, problems = [], []
@@ -65,6 +66,8 @@ def find_files(root: Path) -> tuple[list[Path], list[str]]:
                 problems.append(f"symlink, not followed: {path.relative_to(root)}")
             elif stat.S_ISREG(mode):
                 files.append(path.relative_to(root))
+            elif not stat.S_ISDIR(mode):
+                problems.append(f"not an ordinary file: {path.relative_to(root)}")
     return sorted(files), problems
 
 
@@ -159,6 +162,8 @@ def copy_file(original: Path, copy: Path, stamp: str) -> str:
         if is_current(copy, found):
             return "unchanged"
         copy.parent.mkdir(parents=True, exist_ok=True)
+        if copy.parent.resolve() != copy.parent:
+            raise OSError("its folder in the archive is reached through a symlink")
         temporary = copy.with_name(f".{copy.name}.tmp")
         try:
             written = compress(file, found.st_size, temporary)
@@ -275,8 +280,12 @@ def main(arguments: list[str] | None = None) -> int:
         counts, problems = check(source, archive)
     else:
         os.umask(0o077)  # everything created from here on is private to its owner
-        archive.mkdir(parents=True, exist_ok=True)
-        with (home / ".lock").open("w") as lock:
+        try:
+            archive.mkdir(parents=True, exist_ok=True)
+            lock = (home / ".lock").open("w")
+        except OSError as error:
+            parser.error(f"can't write to {home}: {error.strerror}")
+        with lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

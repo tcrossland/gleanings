@@ -175,6 +175,15 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   every copy good, and a harvest with nothing new 0.8 seconds. The source folder was unchanged.
 - 2026-12-29, Stage 1 — checks run on b65f347: `python3.15 -m unittest`, 27 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29 — review: thorough, 9c66bde..2ef0421, 150 s, 76,114 tokens, 0 Critical, 2 Warnings, 5 Suggestions. The
+  reviewer did the bug hunt itself, without `/code-review`. All seven were then fixed and checked by the author.
+  - Warning · README.md · no longer said that `check` must pass before a limit is set
+  - Warning · test_gleanings.py · copying files directly under the source folder had no test
+  - Suggestion · README.md · advice on damaged copies ignored a rewritten transcript
+  - Suggestion · README.md · organisation settings can make desktop sessions expire
+  - Suggestion · gleanings.py · named pipes and similar were left out in silence
+  - Suggestion · gleanings.py · a symlink inside the archive could lead into the source
+  - Suggestion · gleanings.py · an unwritable `--home` ended in a traceback
 
 ## Decisions
 

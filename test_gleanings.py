@@ -89,6 +89,34 @@ class ArchiveTest(unittest.TestCase):
             [SESSION, "-made-up-project/session/memory/kept.txt"],
         )
 
+    def test_files_directly_under_the_source_are_copied(self) -> None:
+        self.write("top.jsonl", b"x")
+        self.assertIn("2 copied", self.harvest())
+        self.assertEqual(self.restored(self.copy("top.jsonl")), b"x")
+
+    def test_other_kinds_of_file_are_reported(self) -> None:
+        os.mkfifo(self.source / "-made-up-project/pipe")
+        for command in ("harvest", "check"):
+            code, _, err = self.run_command(command)
+            self.assertEqual(code, 1)
+            self.assertIn("not an ordinary file: -made-up-project/pipe\n", err)
+
+    def test_symlink_in_the_archive_does_not_lead_into_the_source(self) -> None:
+        before = snapshot(self.source)
+        self.archive.mkdir(parents=True)
+        (self.archive / "-made-up-project").symlink_to(self.source / "-made-up-project")
+        code, _, err = self.run_command("harvest")
+        self.assertEqual(code, 1)
+        self.assertIn("reached through a symlink", err)
+        self.assertEqual(snapshot(self.source), before)
+
+    def test_unwritable_home_is_explained(self) -> None:
+        self.home.mkdir(mode=0o500)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            gleanings.main(["harvest", "--source", str(self.source), "--home", str(self.home)])
+        self.assertIn("can't write to", err.getvalue())
+
     def test_symlinks_are_reported(self) -> None:
         elsewhere = self.root / "elsewhere"
         elsewhere.mkdir()
