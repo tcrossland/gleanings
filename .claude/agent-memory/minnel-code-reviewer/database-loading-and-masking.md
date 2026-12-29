@@ -37,6 +37,8 @@ before citing it.
   the best-first ordering of results failed no test.
   In the re-run, neither did the rule for shared records with no `derived-from`, nor removing a
   leftover `.new` database.
+  In the review of plurals in "us" (2026-12-29, 38e32df..8de5914), neither did replacing `sum(words.score)`
+  in `search.FIND` with `min`, nor dropping the cap of 1 in `search.matches`. Revert ranking rules too.
 - **Private words in the plan.** Deviations about searches of real sessions can quote them. Read
   new plan lines against "Never commit real transcript text". Don't quote them in a note either.
 
