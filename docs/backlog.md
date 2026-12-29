@@ -16,7 +16,6 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 ## Next
 
 ### Unscheduled
-- [ ] Find plurals of words that end in "us": `search status` doesn't find `statuses`, nor `walrus` `walruses`. The index's stemmer cuts the two to different stems — fix — value: M, effort: L — why now: it misses matches without saying so
 - [ ] `show <session>`: print a session's details, summary and conversation, and the command that resumes it — feat — value: H, effort: M — why now: `search` and `list` give an id, and no command opens it
 - [ ] Accept the first few characters of a session's id wherever an id is taken, and refuse them if they fit more than one — feat — value: H, effort: L — why now: the short format of `list` needs ids that fit on its line
 - [ ] Short format for `list`, one line for each session: date, project, a name, and whether it has a summary — feat — value: H, effort: L — why now: the listing is already too long to scan. Decide whether it includes sessions without a summary

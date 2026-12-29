@@ -58,6 +58,37 @@ class SearchTest(Sandbox):
     def test_other_forms_of_a_word_match(self) -> None:
         self.assertEqual(self.found("deleting"), [OWN])
 
+    def test_plurals_of_words_in_us_match_both_ways(self) -> None:
+        self.transcript(record("user", "e", "Which octopuses?"), record("user", "f", "One STATUS"))
+        self.harvest()
+        for word in ("octopus", "octopuses", "Octopus", "status", "statuses", "STATUSES"):
+            with self.subTest(word):
+                self.assertEqual(self.found(word), [OWN])
+        self.assertIn("Which octopuses?", self.run_command("search", "octopus")[1])
+
+    def test_rare_plural_does_not_outrank_the_word_typed(self) -> None:
+        def add(number: int, text: str) -> str:
+            session = f"44444444-4444-4444-4444-{number:012}"
+            self.transcript(
+                record("user", f"status-{number}", text, sessionId=session),
+                name=f"-many/{session}.jsonl",
+            )
+            return session
+
+        for number in range(10):
+            add(number, "nothing to see in these few words")
+        typed = [add(number, "the status of it") for number in range(10, 15)]
+        plural = add(1, "the statuses of it all")
+        both = add(2, "the status and statuses " + "of it all " * 5)
+        self.harvest()
+        found = self.found("status")
+        self.assertEqual(found[:5], typed)
+        self.assertEqual(set(found[5:]), {plural, both})
+
+    def test_long_question_with_many_such_words(self) -> None:
+        words = [f"walrus{letter}{n}us" for letter in "abc" for n in range(200)]
+        self.assertEqual(self.found(*words, "otter"), [OWN])
+
     def test_punctuation_is_not_syntax(self) -> None:
         for text in (
             '"otter',

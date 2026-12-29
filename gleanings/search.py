@@ -1,7 +1,10 @@
 """Finding sessions by what was said and run in them, and by their summaries."""
 
+import json
+import math
 import re
 import sqlite3
+from collections.abc import Sequence
 from datetime import date
 from typing import NamedTuple
 
@@ -13,11 +16,22 @@ EXTRACT = 32  # words, or thereabouts
 
 # Each session is ranked by its one best passage. On a real archive this found the right session
 # more often than adding up several passages, or scoring a session's text as a whole.
+#
+# A passage's score is the sum of its words' scores, as SQLite's own ranking has it. A word looked for
+# in two forms counts once, by whichever form scores better.
 FIND = f"""
-WITH found AS (
-    SELECT p.session, p.id, passages_index.rank AS score
-    FROM passages_index JOIN passages p ON p.id = passages_index.rowid
-    WHERE passages_index MATCH :query
+WITH wanted AS MATERIALIZED (  -- as reading JSON again for every passage is slow
+    SELECT value ->> 'word' AS word, value ->> 'share' AS share, value ->> 'query' AS query
+    FROM json_each(:wanted)
+),
+words AS (
+    SELECT passages_index.rowid AS id, min(passages_index.rank * share) AS score
+    FROM wanted CROSS JOIN passages_index WHERE passages_index MATCH wanted.query
+    GROUP BY word, passages_index.rowid
+),
+found AS (
+    SELECT p.session, p.id, sum(words.score) AS score
+    FROM words JOIN passages p ON p.id = words.id GROUP BY p.id
 )
 SELECT s.id, s.started, s.title, y.headline, y.out_of_date, s.directory, found.id,
     min(found.score) AS best
@@ -41,12 +55,58 @@ class Result(NamedTuple):
     extract: str
 
 
-def as_query(text: str) -> str:
-    """A query for passages with any of the words in some text.
+class Match(NamedTuple):
+    """Something to look for in the index."""
+
+    word: int  # those with the same number are forms of one word
+    share: float  # how much of its score counts
+    query: str
+
+
+def as_query(words: Sequence[str]) -> str:
+    """A query for passages with any of some words.
 
     Each word is quoted, so that none is taken for part of the query language.
     """
-    return " OR ".join(f'"{word}"' for word in re.findall(r"\w+", text))
+    return " OR ".join(f'"{word}"' for word in words)
+
+
+def other_form(word: str) -> str:
+    """The plural of a word in -us, or the singular of one in -uses, or "" for any other word.
+
+    The index cuts "status" to "statu" but "statuses" to "status", so neither finds the other.
+    """
+    found = re.fullmatch(r"(\w+us)(es)?", word, re.IGNORECASE)
+    if not found:
+        return ""
+    return found[1] if found[2] else f"{word}es"
+
+
+def rarity(passages: int, matching: int) -> float:
+    """How much a word counts for, by the number of passages that have it, as SQLite works it out."""
+    return max(math.log((passages - matching + 0.5) / (matching + 0.5)), 1e-6)
+
+
+def matches(database: sqlite3.Connection, words: Sequence[str]) -> list[Match]:
+    """What to look for, to find some words.
+
+    A rare plural would outweigh its common singular, and fill the results. So another form counts
+    for no more than the word that was typed.
+    """
+
+    def count(word: str) -> int:
+        counting = "SELECT count(*) FROM passages_index WHERE passages_index MATCH ?"
+        return database.execute(counting, [as_query([word])]).fetchone()[0]
+
+    plain = [word for word in words if not other_form(word)]
+    found = [Match(0, 1, as_query(plain))] if plain else []
+    pairs = [(word, other_form(word)) for word in words if other_form(word)]
+    # The index keeps a row there for each passage, and counting the passages themselves is slow.
+    (passages,) = database.execute("SELECT count(*) FROM passages_index_docsize").fetchone()
+    for number, (typed, other) in enumerate(pairs, 1):
+        share = min(1, rarity(passages, count(typed)) / rarity(passages, count(other)))
+        found += [Match(number, 1, as_query([typed])), Match(number, share, as_query([other]))]
+    return found
 
 
 def one_line(text: str | None) -> str:
@@ -68,11 +128,13 @@ def search(
     database: sqlite3.Connection, text: str, project: str = "", since: date = date.min
 ) -> list[Result]:
     """The sessions that match best, best first."""
-    query = as_query(text)
-    if not query:
+    words = re.findall(r"\w+", text)
+    if not words:
         return []
-    chosen = parameters(project, since)
-    found = database.execute(FIND, {"query": query, "page": PAGE} | chosen).fetchall()
+    wanted = matches(database, words)
+    query = " OR ".join(match.query for match in wanted)
+    given = {"wanted": json.dumps([match._asdict() for match in wanted]), "page": PAGE}
+    found = database.execute(FIND, given | parameters(project, since)).fetchall()
     results = []
     for session, started, title, headline, out_of_date, directory, passage, _ in found:
         (extract,) = database.execute(
