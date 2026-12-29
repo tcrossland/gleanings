@@ -11,12 +11,11 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- (none — no active plan)
+- [ ] Compare Haiku with Sonnet for summaries, and decide the default model: [the plan](plans/compare-models.md)
 
 ## Next
 
 ### Unscheduled
-- [ ] Compare Haiku with Sonnet for summaries: the same sessions through both, each summary read against its session, then decide the default model — chore — value: H, effort: M — why now: most sessions have no summary yet, and doing about 650 of them is estimated at $3 with Haiku and $33 with Sonnet (prices of 2026-12-29). Needs a way to keep both summaries of a session, as there is one file for each, and approval of the cost
 - [ ] Package it as a `gleanings` command that runs from any folder — feat — value: H, effort: L — why now: `python3.15 -m gleanings` works only from the repository's folder
 - [ ] `show <session>`: print a session's details, summary and conversation, and the command that resumes it — feat — value: H, effort: M — why now: `search` and `list` give an id, and no command opens it
 - [ ] Accept the first few characters of a session's id wherever an id is taken, and refuse them if they fit more than one — feat — value: H, effort: L — why now: the short format of `list` needs ids that fit on its line
