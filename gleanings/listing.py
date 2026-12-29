@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+from gleanings.ids import enough
 from gleanings.outcome import shorten
 from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
@@ -27,6 +28,7 @@ WHERE {CHOSEN} ORDER BY s.ended, s.id
 
 DIRECTORIES = "SELECT DISTINCT project, ifnull(directory, '') FROM sessions"
 EVERY = "SELECT id FROM sessions"
+LABEL = 24  # columns, for a project in the short format
 
 
 class Entry(NamedTuple):
@@ -42,12 +44,31 @@ class Project(NamedTuple):
     entries: tuple[Entry, ...]  # oldest first
 
 
+class Bare(NamedTuple):
+    """A session without a summary."""
+
+    session: str
+    ended: str
+    title: str
+    project: str  # as in Project
+
+
+class Line(NamedTuple):
+    """What the short format has of a session."""
+
+    ended: str
+    session: str
+    project: str
+    name: str
+
+
 class Listing(NamedTuple):
     projects: tuple[Project, ...]  # the one used last comes last
-    missing: int  # sessions that could have a summary, and don't
-    empty: int  # sessions where nothing was said
+    missing: tuple[Bare, ...]  # sessions that could have a summary, and don't
+    empty: tuple[Bare, ...]  # sessions where nothing was said
     strays: int  # summaries of sessions that the database lacks, if every session was asked for
     unread: tuple[str, ...]  # a line for each thing unread that could hold a summary asked for
+    enough: int  # how many characters of an id tell it from every other in the database
 
 
 def as_name(folder: str) -> str:
@@ -97,27 +118,26 @@ def list_summaries(
     found, problems = read_all(archive)
     summaries = {one.session: one for one in found}
     entries: dict[str, list[Entry]] = {}
-    missing, empty = [], 0
+    missing, empty = [], []
+    folders = find_folders(database)
     chosen = parameters(project, since, until)
     for id_, name, directory, ended, title in database.execute(SESSIONS, chosen).fetchall():
         text = conversation(database, id_)
+        key, _ = home_project(name, directory)
         if id_ in summaries:
             summary = summaries[id_]
-            key, _ = home_project(name, directory)
             out_of_date = summary.source != fingerprint(text)
             entries.setdefault(key, []).append(Entry(id_, ended, title, summary, out_of_date))
-        elif text:
-            missing.append(id_)
         else:
-            empty += 1
-    folders = find_folders(database)
+            (missing if text else empty).append(Bare(id_, ended, title, folders.get(key, key)))
     projects = [Project(folders.get(key, key), tuple(listed)) for key, listed in entries.items()]
     projects.sort(key=lambda one: one.entries[-1].ended)
-    strays, unread = 0, reasons(set(missing), problems)
+    every = {id_ for (id_,) in database.execute(EVERY)}
+    strays, unread = 0, reasons({one.session for one in missing}, problems)
     if chosen == parameters():  # as there is no telling whether a stray matches anything narrower
-        strays = len(summaries.keys() - {id_ for (id_,) in database.execute(EVERY)})
+        strays = len(summaries.keys() - every)
         unread = tuple(one.line for one in problems)
-    return Listing(tuple(projects), len(missing), empty, strays, unread)
+    return Listing(tuple(projects), tuple(missing), tuple(empty), strays, unread, enough(every))
 
 
 def body(entry: Entry, full: bool) -> list[str]:
@@ -172,11 +192,11 @@ def totals(listing: Listing) -> str:
     parts = [f"{counted(number, 'summary', 'summaries')}."]
     if listing.missing:
         parts.append(
-            f"{counted(listing.missing, 'matching session has', 'matching sessions have')} none."
+            f"{counted(len(listing.missing), 'matching session has', 'matching sessions have')} none."
         )
     if listing.empty:
         parts.append(
-            f"{counted(listing.empty, 'matching session', 'matching sessions')} had nothing to summarise."
+            f"{counted(len(listing.empty), 'matching session', 'matching sessions')} had nothing to summarise."
         )
     if number and not (listing.missing or listing.empty):
         parts.append("Every matching session has one.")
@@ -185,6 +205,45 @@ def totals(listing: Listing) -> str:
             f"{counted(listing.strays, 'more is', 'more are')} for sessions not in the database."
         )
     return " ".join(parts)
+
+
+def label(project: str) -> str:
+    """The last part of a project's folder, or the end of that if it is long."""
+    name = one_line(shorten(project)).rpartition("/")[2] or "/"
+    return name if len(name) <= LABEL else f"…{name[1 - LABEL :]}"
+
+
+def cut(line: str, width: int) -> str:
+    return line if len(line) <= width else f"{line[: width - 1].rstrip()}…"
+
+
+def describe_briefly(listing: Listing, width: int | None) -> str:
+    """A line for each session, with a summary or without, in the order in which they ended.
+
+    Lines are cut to the width, if there is one.
+    """
+    summarised = (
+        Line(
+            one.ended,
+            one.session,
+            label(project.name),
+            f"{'(out of date) ' if one.out_of_date else ''}{names(one.title, one.summary.headline)[0]}",
+        )
+        for project in listing.projects
+        for one in project.entries
+    )
+    others = (
+        Line(one.ended, one.session, label(one.project), f"(no summary) {names(one.title, '')[0]}")
+        for one in (*listing.missing, *listing.empty)
+    )
+    lines = sorted((*summarised, *others))
+    widest = max((len(line.project) for line in lines), default=0)
+    printed = [
+        f"{line.ended[:10]}  {line.session[: listing.enough]}  {line.project:{widest}}  {line.name}"
+        for line in lines
+    ]
+    fitted = "\n".join(cut(line, width) if width else line for line in printed)
+    return "\n\n".join(filter(None, (fitted, totals(listing))))
 
 
 def describe_all(listing: Listing, full: bool, width: int) -> str:

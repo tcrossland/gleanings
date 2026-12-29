@@ -11,7 +11,9 @@ from gleanings.listing import home_project
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import SESSION, Sandbox, record, snapshot
 
-FIRST, SECOND, THIRD = (f"{n}0000000-0000-0000-0000-000000000000" for n in (3, 2, 1))
+FIRST, SECOND, THIRD, FOURTH, FIFTH = (
+    f"{n}0000000-0000-0000-0000-000000000000" for n in (3, 2, 1, 4, 5)
+)
 
 
 class ListingTest(Sandbox):
@@ -182,6 +184,60 @@ class ListingTest(Sandbox):
         )
         self.harvest()
         self.assertIn("1 matching session had nothing to summarise.", self.listed())
+
+    def test_short_has_a_line_for_each_session_in_order_of_time(self) -> None:
+        self.summary(FIRST, self.session(FIRST, "2026-01-02"), headline="Count them all")
+        self.both(SECOND, "2026-01-01", "/made/up/a-very-long-name-of-a-folder")
+        self.summary(THIRD, self.session(THIRD, "2026-01-03"), source="another")
+        self.session(FOURTH, "2026-01-04")
+        time = "2026-01-05T00:00:00Z"
+        self.transcript(  # where nothing was said
+            record("user", "meta", "x", sessionId=FIFTH, isMeta=True, timestamp=time),
+            name=f"-made-up/{FIFTH}.jsonl",
+        )
+        self.harvest()
+        self.assertEqual(
+            self.listed("--short"),
+            """\
+2026-01-01  20000000  …y-long-name-of-a-folder  Title 2
+2026-01-02  30000000  zoo                       Count them all
+2026-01-03  10000000  zoo                       (out of date) Title 1
+2026-01-04  40000000  zoo                       (no summary) Title 4
+2026-01-05  50000000  up                        (no summary) (no title)
+
+3 summaries. 1 matching session has none. 1 matching session had nothing to summarise.
+""",
+        )
+        one = self.listed("--short", "--project", "zoo", "--until", "2026-01-02")
+        self.assertEqual(one.splitlines()[0], "2026-01-02  30000000  zoo  Count them all")
+        self.assertEqual(self.listed("--short", "--since", "2026-01-05").count("\n"), 3)
+
+    def test_short_cuts_lines_to_a_terminal_and_not_otherwise(self) -> None:
+        self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count " * 40)
+        self.harvest()
+        with mock.patch.dict(os.environ, COLUMNS="50"):
+            line, *_ = self.listed("--short").splitlines()
+            self.assertEqual(line, "2026-01-01  30000000  zoo  Count Count Count Coun…")
+        with mock.patch.dict(os.environ, COLUMNS="0"):
+            line, *_ = self.listed("--short").splitlines()
+            self.assertTrue(line.endswith("Count " * 39 + "Count"))
+
+    def test_short_shows_enough_of_each_id_to_tell_it_from_all_others(self) -> None:
+        close = f"{FIRST[:-1]}1"
+        self.both(FIRST, "2026-01-01")
+        self.both(close, "2026-01-02")
+        self.both(SECOND, "2026-01-03")
+        self.harvest()
+        only, *_ = self.listed("--short", "--until", "2026-01-01").splitlines()
+        self.assertEqual(only.split()[1], FIRST)
+        for line in self.listed("--short").splitlines()[:3]:
+            code, out, _ = self.run_command("show", line.split()[1])
+            self.assertEqual((code, out[:10]), (0, line[:10]))
+
+    def test_short_and_full_exclude_each_other(self) -> None:
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_command("list", "--short", "--full")
+        self.assertEqual(stopped.exception.code, 2)
 
     def test_nothing_to_list(self) -> None:
         self.session(FIRST, "2026-01-01")

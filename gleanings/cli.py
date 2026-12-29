@@ -24,7 +24,7 @@ from pathlib import Path
 import gleanings
 from gleanings import archive, claude, database
 from gleanings.ids import starting
-from gleanings.listing import describe_all, list_summaries
+from gleanings.listing import describe_all, describe_briefly, list_summaries
 from gleanings.outcome import Outcome, dollars, shorten, visible
 from gleanings.search import Result, names, one_line, search
 from gleanings.showing import describe_session, find_session
@@ -289,8 +289,14 @@ def run_list(options: argparse.Namespace) -> int:
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
         print("nothing found")
         return 1
-    print_long(describe_all(listing, options.full, width()))
-    return 0 if listing.projects and not listing.unread else 1
+    if options.short:
+        # A terminal's own width, and none when the output goes elsewhere, unless COLUMNS is set.
+        print_long(describe_briefly(listing, shutil.get_terminal_size((0, 0)).columns or None))
+        listed = listing.projects or listing.missing or listing.empty
+    else:
+        print_long(describe_all(listing, options.full, width()))
+        listed = listing.projects
+    return 0 if listed and not listing.unread else 1
 
 
 def run_show(options: argparse.Namespace) -> int:
@@ -350,7 +356,11 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         help="default: %(default)s",
     )
     lister = add("list", run_list, "list the summaries that sessions already have, by project")
-    lister.add_argument(
+    length = lister.add_mutually_exclusive_group()
+    length.add_argument(
+        "--short", action="store_true", help="one line for each session, with a summary or without"
+    )
+    length.add_argument(
         "--full", action="store_true", help="list decisions and what was left undone, too"
     )
     shower = add("show", run_show, "print one session in full, and the command that resumes it")

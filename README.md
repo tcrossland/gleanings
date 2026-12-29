@@ -134,6 +134,18 @@ are:
 An entry starts with the summary's headline, then the session's title in Claude Code if that differs. Without a headline,
 it starts with the title.
 
+`--short` prints one line for each session instead, across projects, in the order in which they ended:
+
+```text
+2026-01-14  11111111  zoo     Count the walruses and record the number
+2026-01-15  22222222  garden  (no summary) prune-the-roses
+
+1 summary. 1 matching session has none.
+```
+
+It includes sessions without a summary, and marks those and any summary that is out of date. The project is the last
+part of its folder. The short id is enough for `show`. In a terminal, long lines are cut to fit.
+
 `--full` lists the decisions and what was left undone. `--project`, `--since` and `--until` are optional. Both dates go
 by the day a session ended, in UTC, which is also the date shown; `search` shows the day it started. Sessions run in a
 Git worktree under `.claude/worktrees` are listed with the project it belongs to.
