@@ -316,14 +316,17 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - "Left undone" is still the weak part: 7 of 34 items weren't open. The README says so.
 - 2026-12-29, Stage 3 — checks run on the commit that asks for plain text: `python3.15 -m unittest`, 91 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
-- 2026-12-29 — review: standard, 8a510e0..00de6ef, 145 s, 84,902 tokens, 0 Critical, 3 Warnings, 3 Suggestions. None is
-  fixed yet.
+- 2026-12-29 — review: standard, 8a510e0..00de6ef, 145 s, 84,902 tokens, 0 Critical, 3 Warnings, 3 Suggestions. All but
+  the third Warning are fixed in 8e27a79.
   - Warning · gleanings/summaries.py · a summary file with a wrong type or broken text stops every harvest
   - Warning · gleanings/cli.py · summarise doesn't refuse an archive that leads into the transcripts
   - Warning · docs/plans/first-version.md · the plain-text form is untried on the two longest sessions
   - Suggestion · gleanings/claude.py · a request that times out is reported as costing nothing
   - Suggestion · gleanings/summarise.py · an unreadable summary is paid for again without saying why
   - Suggestion · tests/test_summarise.py · six behaviours can be removed without a test failing
+- 2026-12-29, Stage 3 — checks run on 8e27a79: `python3.15 -m unittest`, 100 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations. Each fix and each of the six behaviours
+  was broken in turn in a copy, and a test failed each time.
 
 ## Decisions
 
