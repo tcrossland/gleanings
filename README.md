@@ -52,7 +52,7 @@ This lists up to ten sessions, best match first, with the date, title, directory
 id. A session whose summary has a headline (see below) is listed by that, with its title underneath, and
 marked if the session has gone on since.
 
-The search looks for any of the words, in any form (`delete` also finds `deleted`), and rarer words count for more. A
+The search looks for any of the words, in most forms (`delete` also finds `deleted`), and rarer words count for more. A
 whole question works too. It can only find words that were used, so if a search fails, try another name for the thing.
 
 `--project` takes part of a project's path, and `--since` leaves out sessions that ended before a date.
