@@ -77,16 +77,16 @@ masking test below fails twice. A judgement, not a measured run.
 
 - [ ] Before writing search, collect ten questions about past work from the user, each with the session that answers it.
       Keep them out of the repository, since they describe real work.
-- [ ] Write the parser as a pure function from one line to a typed record, or to "unknown" with its type. List the
+- [x] Write the parser as a pure function from one line to a typed record, or to "unknown" with its type. List the
       types that are known and ignored.
-- [ ] Create the tables: `sessions`, `messages`, `calls`, `files` (what has been read from the archive, and how far)
+- [x] Create the tables: `sessions`, `messages`, `calls`, `files` (what has been read from the archive, and how far)
       and a full-text index over messages, commands and summaries. Document them in the file's opening comment.
-- [ ] Load from the archive, older copies included, storing each `uuid` once. Reload a copy only when it has changed.
-- [ ] Take cost from the last `cost-state` record of each session id. Leave it empty when there is none.
-- [ ] Link subagent text to its parent session.
-- [ ] Mask known credential patterns in every text field before it is stored. Write the patterns from the providers'
+- [x] Load from the archive, older copies included, storing each `uuid` once. Reload a copy only when it has changed.
+- [x] Take cost from the last `cost-state` record of each session id. Leave it empty when there is none.
+- [x] Link subagent text to its parent session.
+- [x] Mask known credential patterns in every text field before it is stored. Write the patterns from the providers'
       published formats, not from another tool's source.
-- [ ] Report unrecognised record types at the end of `harvest`, with counts and Claude Code versions. A line that isn't
+- [x] Report unrecognised record types at the end of `harvest`, with counts and Claude Code versions. A line that isn't
       valid JSON is reported too, and doesn't stop the run.
 - [ ] Write `search` with `--project` and `--since`: one result per session, with the date, project, title and a
       matching extract. Treat the search text as plain words, so punctuation can't cause a syntax error.
@@ -186,6 +186,23 @@ private, so ask for a high-depth review of both. A standard one is enough for st
   - Suggestion · gleanings.py · a symlink inside the archive could lead into the source
   - Suggestion · gleanings.py · an unwritable `--home` ended in a traceback
 - 2026-12-29, Stage 1 — checks run on adba6d3: `python3.15 -m unittest`, 31 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
+- 2026-12-29, Stage 2 — the database half is built, on `feat/database`. Search waits for the ten questions, and the
+  review for the finished stage. The user asked to stop here.
+- 2026-12-29, Stage 2 — prompts sent while Claude is working are stored only as `queued_command` attachments, about 650
+  of them typed by the user. The plan didn't know this. They are loaded as user messages.
+- 2026-12-29, Stage 2 — a session with copies in two folders takes its highest cost, since the total never falls. A
+  forked session repeats records of the one it came from, and they stay with the one loaded first.
+- 2026-12-29, Stage 2 — built by Opus 5.6, not Sonnet 5.6, as it carried on in the session that built stage 1.
+- 2026-12-29, Stage 2 — the tool is 604 lines, over the brief's limit of about 500, with search and summaries to come.
+  The user decides whether to raise the limit or cut something.
+- 2026-12-29, Stage 2 — acceptance, on 8,422 real files, 3,073 of them transcripts:
+  - Two builds gave the same rows. All 486,903 `uuid`s found by a separate count were there.
+  - Cost matched the last `cost-state` record for all 655 sessions, 12 with records in more than one file. 78 have none.
+  - `betterleaks` 2.0.3 made 27 findings in the exported text. All were names, identifiers or placeholders.
+  - A full harvest took 25 seconds and one with nothing new 1 second. The source folder was unchanged.
+  - The database takes 378 MB.
+- 2026-12-29, Stage 2 — checks run on df9af11: `python3.15 -m unittest`, 46 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, no violations.
 
 ## Decisions
