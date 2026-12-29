@@ -7,8 +7,7 @@ import json
 import os
 import subprocess
 import tempfile
-from collections.abc import Mapping
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 COMMAND = "claude"
 TIMEOUT = 900  # seconds
@@ -35,12 +34,12 @@ PRICES = {
 }
 
 CHARACTERS = 2.7  # in a token, measured on prose with some code
-OVERHEAD = 1_800  # tokens sent besides the text: instructions, schema and Claude Code's own
+OVERHEAD = 1_800  # tokens sent besides the text: instructions and Claude Code's own
 ANSWER = 1_500  # tokens received, thinking included
 
 
 class Reply(NamedTuple):
-    answer: Mapping[str, Any] | None
+    answer: str | None
     problem: str  # why there is no answer
     cost: float  # as claude reports it, and not always nothing when there is no answer
 
@@ -52,12 +51,16 @@ def estimate(model: str, characters: int) -> float:
     return (sent * rates.sent + ANSWER * rates.received) / 1_000_000
 
 
-def command(model: str, instructions: str, schema: Mapping[str, Any]) -> list[str]:
-    """The command to run. The text isn't in it, as other users can see a command's arguments."""
+def command(model: str, instructions: str) -> list[str]:
+    """The command to run. The text isn't in it, as other users can see a command's arguments.
+
+    --json-schema isn't used. When a model gets the form wrong, claude sends everything again, up to
+    several times, and a long text costs too much for that.
+    """
     return [
         *(COMMAND, "--print", "--output-format", "json", "--model", model, "--effort", "medium"),
         *("--tools", "", "--safe-mode", "--no-session-persistence"),
-        *("--system-prompt", instructions, "--json-schema", json.dumps(schema)),
+        *("--system-prompt", instructions),
     ]
 
 
@@ -66,23 +69,23 @@ def understand(output: str, errors: str) -> Reply:
     try:
         found = json.loads(output)
         cost = float(found.get("total_cost_usd") or 0)
-        answer = found.get("structured_output")
-        if not found.get("is_error") and isinstance(answer, dict):
-            return Reply(answer, "", cost)
-        return Reply(None, str(found.get("result") or "no answer"), cost)
+        answer = str(found.get("result") or "")
+        if found.get("is_error") or not answer:
+            return Reply(None, answer or "no answer", cost)
+        return Reply(answer, "", cost)
     except ValueError, TypeError, AttributeError:
         return Reply(None, errors.strip() or "claude's output wasn't understood", 0)
 
 
-def ask(model: str, instructions: str, schema: Mapping[str, Any], text: str) -> Reply:
-    """Send a text with instructions, for an answer in the form that the schema gives."""
+def ask(model: str, instructions: str, text: str) -> Reply:
+    """Send a text with instructions, once."""
     # Caching would double the price of a text that is only sent once.
     environment = os.environ | {"DISABLE_PROMPT_CACHING": "1"}
     # Claude Code tells the model which folder it is in, so run it in an empty one.
     with tempfile.TemporaryDirectory(prefix="gleanings-") as folder:
         try:
             done = subprocess.run(
-                command(model, instructions, schema),
+                command(model, instructions),
                 input=text.encode(errors="replace"),
                 capture_output=True,
                 cwd=folder,

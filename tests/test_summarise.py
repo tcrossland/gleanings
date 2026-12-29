@@ -11,10 +11,17 @@ from unittest import mock
 
 from gleanings import claude
 from gleanings.summaries import fingerprint
+from gleanings.summarise import items
 from tests.support import OWN, SESSION, Sandbox, record, snapshot
 
 OTHER = "22222222-2222-2222-2222-222222222222"
-ANSWER = {"goal": "Count walruses", "outcome": "Counted", "decisions": ["Use pens"], "undone": []}
+
+
+def answer(
+    goal: str = "Count walruses", decisions: str = "- Use pens", undone: str = "none"
+) -> str:
+    return f"GOAL: {goal}\nOUTCOME: Counted\nDECISIONS:\n{decisions}\nUNDONE:\n{undone}"
+
 
 # Notes how it was run, then prints what the test left for it, chosen by a word in the text.
 STAND_IN = """#!{python}
@@ -28,10 +35,8 @@ print(next((reply for word, reply in replies.items() if word in text), "no reply
 """
 
 
-def reply(answer: object, **others: object) -> str:
-    return json.dumps(
-        {"is_error": False, "total_cost_usd": 0.02, "structured_output": answer} | others
-    )
+def reply(text: str, failed: bool = False) -> str:
+    return json.dumps({"is_error": failed, "total_cost_usd": 0.02, "result": text})
 
 
 class SummariseTest(Sandbox):
@@ -45,7 +50,7 @@ class SummariseTest(Sandbox):
         change = mock.patch.dict(os.environ, PATH=str(self.tools))
         change.start()
         self.addCleanup(change.stop)
-        self.replies(walrus=reply(ANSWER))
+        self.replies(walrus=reply(answer()))
         self.transcript(
             record("user", "a", "how many walruses? the walrus key is sk-ant-api03-" + "x" * 95),
             record("assistant", "bb", [{"type": "text", "text": "Forty."}]),
@@ -136,7 +141,7 @@ class SummariseTest(Sandbox):
         self.write(SESSION, lines + more)
         self.harvest()
         self.assertEqual(self.rows("SELECT out_of_date FROM summaries"), [(1,)])
-        self.replies(narwhal=reply(ANSWER | {"decisions": ["Use tusks"]}))
+        self.replies(narwhal=reply(answer(decisions="- Use tusks")))
         self.summarise(OWN, "--yes")
         self.assertEqual(self.rows("SELECT out_of_date FROM summaries"), [(0,)])
         self.assertIn("nothing found", self.run_command("search", "pens")[1])
@@ -155,17 +160,20 @@ class SummariseTest(Sandbox):
     def test_a_failure_stops_no_other_session_and_stores_nothing(self) -> None:
         self.add_other()
         failures = {
-            "refused": reply(None, is_error=True, result="API Error: can't help\nwith this"),
-            "no outcome": reply(ANSWER | {"outcome": " "}),
-            "no list": reply(ANSWER | {"undone": "nothing"}),
-            "missing part": reply({"goal": "g"}),
-            "not an object": reply(["x"]),
+            "refused": reply("API Error: can't help\nwith this", failed=True),
+            "empty": reply(""),
+            "no goal": reply(answer(goal=" ")),
+            "no list": reply(answer(undone="The toaster.")),
+            "empty list": reply(answer(decisions="")),
+            "missing part": reply("GOAL: g\nOUTCOME: o\nDECISIONS:\nnone"),
+            "something before it": reply("Here it is.\n" + answer()),
+            "another form": reply("BANANA"),
             "not JSON": "Segmentation fault",
             "another shape of JSON": "[1]",
         }
         for name, failure in failures.items():
             with self.subTest(name):
-                self.replies(toaster=failure, walrus=reply(ANSWER))
+                self.replies(toaster=failure, walrus=reply(answer()))
                 code, _, err = self.run_command("summarise", "--since", "2026-01-01", "--yes")
                 self.assertEqual(code, 1)
                 self.assertIn(f"not summarised: {OTHER}: ", err)
@@ -173,7 +181,7 @@ class SummariseTest(Sandbox):
                 self.assertEqual(len(list(self.archive.rglob("*.summary.json*"))), 1)
 
     def test_cost_of_a_failure_is_counted(self) -> None:
-        self.replies(walrus=reply(None, is_error=True, result="no"))
+        self.replies(walrus=reply("no", failed=True))
         self.assertIn("$0.02", self.run_command("summarise", OWN, "--yes")[2])
 
     def test_without_claude_nothing_is_started(self) -> None:
@@ -204,8 +212,18 @@ class SummariseTest(Sandbox):
         self.assertEqual(snapshot(self.source), before)
 
     def test_control_characters_are_not_printed(self) -> None:
-        self.replies(walrus=reply(ANSWER | {"goal": "red \x1b[31m"}))
+        self.replies(walrus=reply(answer(goal="red \x1b[31m")))
         self.assertNotIn("\x1b", self.summarise(OWN, "--yes"))
+
+
+class AnswerTest(unittest.TestCase):
+    def test_items_are_kept_whole(self) -> None:
+        text = '\n- Use `a - b`: "quoted"\n- One that\n  runs on\n'
+        self.assertEqual(items(text), ('Use `a - b`: "quoted"', "One that runs on"))
+
+    def test_no_items(self) -> None:
+        for text in ("none", "\nNone.\n", "- none"):
+            self.assertEqual(items(text), ())
 
 
 class EstimateTest(unittest.TestCase):
