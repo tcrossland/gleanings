@@ -111,6 +111,10 @@ headlines too, is an estimated $0.53.
 
 ## Deviations
 
+- 2026-12-29 — Stage 3's first step, so far: a title line was added to the transcript of one made-up session in the app
+  (Claude Code 2.1.358), and everything before it was unchanged. The app, which keeps the title in a file of its own,
+  still showed the old title before a restart. Claude Code itself writes the title again at every turn. The check after a
+  restart is still to do.
 - 2026-12-29 — Stage 1's checks, on `b270978`: `python3.15 -m unittest`, 129 tests passed; Ruff's check and format, clean.
 - 2026-12-29 — Stage 2's checks, on `4a87303`: `python3.15 -m unittest`, 133 tests passed;
   `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 15 faults put into the new code made a
