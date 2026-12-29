@@ -49,7 +49,8 @@ has none, as every line of it names a session.
 - Escape codes are added last, after `visible` has cleaned the text and after lines are wrapped or cut. A transcript can
   then never add its own, and widths are still counted right.
 - SQLite marks the matches itself, through `snippet`, so stemmed and plural forms are marked as they were found. The
-  marks are split off before the text is cleaned, and a stray one in a transcript can only move the highlighting.
+  marks are split off before the text is cleaned. Each is two characters that hardly ever meet in a transcript; a whole
+  one that was there already is dropped, and can move the highlighting.
 
 **`status`** says how things stand, and is what `gleanings` prints when no command is given:
 
@@ -161,6 +162,13 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
   fail, two of them only after a test was added. On the real database, 46 commands (`search`, `ls`, `show`, `summarise`
   without `--yes`) printed the same bytes as before the stage when piped, and in a terminal with `NO_COLOR=1`. In a
   terminal without it, they printed the same once the codes were removed.
+- 2026-12-29 — review: standard, 22f95f6..5b6a400, 82 s, 64,092 tokens, 3 Suggestions
+  - Suggestion · gleanings/cli.py · a command started with its output closed crashed
+  - Suggestion · gleanings/search.py · a mark already in a transcript was dropped, which joined two words
+  - Suggestion · gleanings/cli.py · a default style that no caller used could hide a forgotten one
+- 2026-12-29 — all three fixed in `8f176f8`, and checked against the findings without another review, as there was no Warning.
+  Each of four faults put into the fixes made a test fail. On `8f176f8`: `python3.15 -m unittest`, run a module at a time,
+  214 tests passed; Ruff's check and format, clean; the 46 commands on the real database gave the same result again.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the

@@ -23,6 +23,14 @@ each still applies before citing it.
   fixed those too, with a test. When one print of a value is fixed,
   try every other command that prints it, with an id such as "zzzz" followed by an escape code.
 
+- **Asking the stream itself** (2026-12-29, range 22f95f6..5b6a400). `cli.own_style` calls
+  `sys.stdout.isatty()`, but Python sets `sys.stdout` to None when a command starts with it closed
+  (`>&-`). `print` puts up with that and the method call doesn't. Try new uses of a stream that way.
+- **Marks put into text and taken out again** (same review). `search.as_parts` drops U+0002 and U+0003
+  that were in a transcript, where `one_line` made them spaces, so "one, mark, two" joins up. Compare
+  output with the code before the change, on text that holds the marks; the test there compares with
+  text that has had them removed.
+
 **Why:** the project's own test command is run by hand in a terminal, where these show up.
 
 **How to apply:** run changed test modules under a pseudo-terminal (`pty.fork`, with TIOCSWINSZ set and
