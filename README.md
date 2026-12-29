@@ -221,11 +221,20 @@ and then builds the database again, which takes a while with a large archive.
 leave the transcript, which `rm` then deletes.
 
 Nothing is deleted if any of the sessions is in use, or if `rm` can't tell, as it needs the `claude` command for that. The
-desktop app keeps a session running for a while after its last turn.
+desktop app keeps a session running for a while after its last turn. If you use `CLAUDE_CONFIG_DIR`, it has to name the
+folder that the sessions are in. Nothing is deleted while `summarise` is running, either, or if the archive isn't where it
+should be, such as on a disk that isn't connected.
 
-Some traces stay: prompts typed in a terminal, in `~/.claude/history.jsonl`, and whatever Anthropic keeps on its servers.
-A session that was forked from another repeats what came before, so each keeps the text that they share. `rm` names the
-ones it knows of.
+Some traces stay:
+
+- Plans, in `~/.claude/plans`. `rm` lists those named after the session, for you to delete.
+- Prompts typed in a terminal, in `~/.claude/history.jsonl`.
+- Anything else that Claude Code keeps outside `projects` and `file-history`, such as debug logs, task lists and pasted
+  text. Its documentation has [the whole list](https://code.claude.com/docs/en/claude-directory#application-data).
+- Whatever Anthropic keeps on its servers.
+- Text that is also in another session. One that was forked or resumed from this one repeats what came before, and
+  `search` may still find that. `rm` names the sessions it knows of, and says afterwards if the database still has
+  messages of the one you deleted. To be rid of those, delete the other sessions too.
 
 If `rm` is cut off, or says that not everything was deleted, run it again. If it then finds no files of the session, run
 `harvest`, which builds the database again.

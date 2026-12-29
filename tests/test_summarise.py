@@ -201,6 +201,28 @@ class SummariseTest(Sandbox):
         self.assertIn("Use tusks", self.run_command("search", "tusks")[1])
         self.assertEqual(len(list(self.archive.rglob("*.summary.json*"))), 1)
 
+    def test_rm_is_kept_out_until_it_has_finished(self) -> None:
+        lock, held = self.home / ".summarising", []
+        self.summarise(OWN)
+        self.assertFalse(lock.exists())  # it only gave the cost
+
+        def ask(*arguments: str) -> claude.Reply:
+            with lock.open("w") as other:
+                fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)  # as another summarise would
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.append(True)
+            return claude.Reply(answer(), "", 0.02)
+
+        with mock.patch("gleanings.claude.ask", ask):
+            self.summarise(OWN, "--yes")
+        self.assertEqual(held, [True])
+        self.assertEqual(lock.stat().st_mode & 0o077, 0)
+        with lock.open("w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertIn("rm is running", self.refused("summarise", OWN, "--again", "--yes"))
+        self.assertEqual(self.runs(), [])
+
     def test_again_without_yes_says_what_it_would_replace(self) -> None:
         self.summarise(OWN, "--yes")
         self.add_other()

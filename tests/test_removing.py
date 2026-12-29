@@ -1,5 +1,6 @@
 """Deleting a session with rm, and all that it must leave alone. A stand-in plays claude."""
 
+import contextlib
 import fcntl
 import io
 import json
@@ -32,7 +33,7 @@ class RemovingTest(Sandbox):
         self.stand_in = self.tools / "claude"
         self.stand_in.write_text(STAND_IN.format(python=sys.executable))
         self.stand_in.chmod(0o755)
-        change = mock.patch.dict(os.environ, PATH=str(self.tools))
+        change = mock.patch.dict(os.environ, PATH=str(self.tools), CLAUDE_CONFIG_DIR=str(self.root))
         change.start()
         self.addCleanup(change.stop)
         self.running(OTHER)
@@ -85,7 +86,7 @@ class RemovingTest(Sandbox):
 
     def files(self) -> dict[str, tuple[int, int, str]]:
         """All files in all three places, but for what rm makes again and the lock."""
-        ours = ("home/gleanings.db", "home/.lock")
+        ours = ("home/gleanings.db", "home/.lock", "home/.summarising")
         return {
             name: state
             for name, state in snapshot(self.root).items()
@@ -181,8 +182,9 @@ class RemovingTest(Sandbox):
 
     def test_without_an_archive_none_is_made(self) -> None:
         self.home = self.root / "another"
+        self.assertIn(f"There is no archive in {self.home}.", self.rm(OWN)[1])
         self.removed_without_a_database(OWN)
-        self.assertEqual([path.name for path in self.home.iterdir()], [".lock"])
+        self.assertEqual({path.name for path in self.home.iterdir()}, {".lock", ".summarising"})
 
     def test_database_that_cannot_be_read_does_not_stop_it(self) -> None:
         (self.home / "gleanings.db").write_bytes(b"not a database" * 100)
@@ -249,6 +251,7 @@ class RemovingTest(Sandbox):
         self.removed(OWN)
 
     def test_nothing_goes_if_the_database_cannot(self) -> None:
+        (self.home / ".summarising").touch()  # or it would be refused for want of this
         before = self.files()
         self.home.chmod(0o500)
         self.addCleanup(self.home.chmod, 0o700)
@@ -411,6 +414,7 @@ class RemovingTest(Sandbox):
         self.assertTrue((elsewhere / OWN / "0123@v1").exists())
 
     def test_file_history_is_found_when_only_the_transcripts_are_elsewhere(self) -> None:
+        del os.environ["CLAUDE_CONFIG_DIR"]  # which setUp puts back
         usual = self.root / "nobody" / ".claude"
         usual.mkdir(parents=True)
         (usual / "projects").symlink_to(self.source)
@@ -447,6 +451,119 @@ class RemovingTest(Sandbox):
         with (self.home / ".lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assert_refused("another harvest or rm is running", OWN)
+
+    def test_it_asks_about_the_folder_that_it_deletes_from(self) -> None:
+        self.running()  # as claude would say of another folder
+        usual = self.root / "nobody" / ".claude"
+        for folder in (self.root / "other", self.root / "missing", Path("relative"), Path("")):
+            if folder.name == "other":
+                folder.mkdir()
+            with (
+                self.subTest(folder),
+                mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(folder)),
+            ):
+                self.assert_refused(f"set CLAUDE_CONFIG_DIR to {self.root}", OWN)
+                self.assertEqual(self.rm(OWN)[0], 0)  # though it can be listed
+        named = mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.root.name)
+        with named, contextlib.chdir(self.root.parent):  # but claude is run in another folder
+            self.assert_refused(f"set CLAUDE_CONFIG_DIR to {self.root}", OWN)
+        with mock.patch.dict(os.environ):
+            del os.environ["CLAUDE_CONFIG_DIR"]
+            self.assert_refused(f"set CLAUDE_CONFIG_DIR to {self.root}", OWN)
+        usual.parent.mkdir()
+        usual.symlink_to(self.root)
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(self.root / "other")):
+            self.assert_refused("To go ahead, unset CLAUDE_CONFIG_DIR", OWN)
+        with mock.patch.dict(os.environ):
+            del os.environ["CLAUDE_CONFIG_DIR"]
+            self.removed(OWN)
+
+    def test_not_while_summarise_runs(self) -> None:
+        with (self.home / ".summarising").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            self.assert_refused("summarise is running", OWN)
+            self.assertEqual(self.rm(OWN)[0], 0)  # though it can be listed
+        self.removed(OWN)
+
+    def test_plans_are_named_and_left(self) -> None:
+        plans = self.root / "plans"
+        plans.mkdir()
+        for name in (f"some-made-up-words-{OWN}.md", f"other-words-{OTHER}.md", "notes.md"):
+            (plans / name).write_text("a plan")
+        out = self.rm(OWN)[1]
+        self.assertIn(f"    a plan, in {plans}/some-made-up-words-{OWN}.md\n", out)
+        self.assertNotIn("other-words", out)
+        self.assertNotIn("notes.md", out)
+        self.assertLess(out.index("Not deleted:"), out.index("a plan, in"))
+        self.assertIn("such as debug logs, task lists and pasted text\n", out)
+        self.removed(OWN)
+        self.assertEqual(len(list(plans.iterdir())), 3)
+
+    def test_database_behind_a_symlink_is_replaced_where_it_is(self) -> None:
+        link, real = self.home / "gleanings.db", self.root / "disk" / "real.db"
+        real.parent.mkdir()
+        link.rename(real)
+        link.symlink_to(real)
+        beside_either = [link.with_name("gleanings.db.new"), real.with_name("real.db-journal")]
+        for left in beside_either:
+            left.write_text("walrus")
+        cut = mock.patch("gleanings.database.rebuild", side_effect=KeyboardInterrupt)
+        with cut, self.assertRaises(KeyboardInterrupt):
+            self.rm(OWN, "--yes")
+        self.assertEqual(real.read_bytes(), b"")  # made by looking for a database there
+        self.assertFalse([left for left in beside_either if left.exists()])
+        self.session(OWN)
+        self.harvest()
+        self.removed(OWN)
+        self.assertTrue(link.is_symlink())
+        self.assertNotIn(OWN.encode(), real.read_bytes())
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [(OTHER,)])
+
+    def test_archive_or_database_on_a_disk_that_is_away(self) -> None:
+        disk, away = self.root / "disk", self.root / "away"
+        disk.mkdir()
+        for name in ("archive", "gleanings.db"):
+            (self.home / name).rename(disk / name)
+            (self.home / name).symlink_to(disk / name)
+            disk.rename(away)
+            before = snapshot(self.source), snapshot(self.history), snapshot(away)
+            with self.subTest(name):
+                said = self.refused("rm", OWN, "--yes")
+                self.assertIn(f"isn't at {disk / name}. If its disk is away, connect it", said)
+                after = snapshot(self.source), snapshot(self.history), snapshot(away)
+                self.assertEqual(after, before)
+            away.rename(disk)
+            (self.home / name).unlink()
+            (disk / name).rename(self.home / name)
+        self.archive.rename(away)
+        with self.subTest("a database without an archive"):
+            self.assertIn("If it has gone for good, delete", self.refused("rm", OWN, "--yes"))
+            self.assertTrue((self.source / SESSION).exists())
+        (self.home / "gleanings.db").unlink()
+        self.archive.symlink_to(disk / "archive")
+        with self.subTest("a symlink to an archive, without a database"):
+            self.assertIn("connect it", self.refused("rm", OWN, "--yes"))
+            self.assertTrue((self.source / SESSION).exists())
+
+    def test_it_says_when_another_transcript_still_holds_the_session(self) -> None:
+        self.running()
+        self.transcript(
+            record("user", "kept-1", "walrus that was resumed", sessionId=OWN),
+            record("user", "kept-2", "more of it", sessionId=OWN),
+            record("user", "new", "said after that", sessionId=OTHER),
+            name=f"{PROJECT}/{OTHER}.jsonl",
+        )
+        self.harvest()
+        code, out, err = self.rm(OWN, "--yes")
+        self.assertEqual(code, 0)
+        self.assertIn("files deleted", out)
+        self.assertRegex(err, rf"\A{OWN} can still be found: .* hold 2 of its messages")
+        self.assertIn(OWN, self.run_command("search", "resumed")[1])
+        for given in (OWN, OWN[:8]):
+            said = self.refused("rm", given, "--yes")
+            self.assertIn(f"no files are named after {OWN}, though the database has text", said)
+        self.removed(OTHER)
+        self.assertEqual(self.rows("SELECT id FROM sessions"), [])
 
     def test_no_control_characters_are_printed(self) -> None:
         self.summary(headline="Red \x1b[31m")

@@ -7,6 +7,7 @@ Everything it deletes is named after a session's id, and it follows no symlinks.
 import os
 import re
 import shutil
+import sqlite3
 import stat
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -19,7 +20,9 @@ from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+ID_LENGTH = 36
 HISTORY = "file-history"  # has a folder for each session
+PLANS = "plans"  # has files named with some words and then the id of a session
 NAMED = 5  # related sessions
 
 ABOUT = """
@@ -32,6 +35,11 @@ SELECT id FROM sessions WHERE id IN (
     SELECT session FROM ancestors WHERE ancestor = :id
     UNION SELECT ancestor FROM ancestors WHERE session = :id
 ) ORDER BY id
+"""
+
+HELD = """
+SELECT (SELECT count(*) FROM messages WHERE session = :id)
+    + (SELECT count(*) FROM calls WHERE session = :id)
 """
 
 
@@ -115,6 +123,15 @@ def only(named: Named, chosen: Collection[str]) -> Named:
     return found
 
 
+def find_plans(beside: Path, chosen: Collection[str]) -> list[Path]:
+    """The plans that are named after the sessions chosen. They are left where they are."""
+    try:
+        found = sorted((beside / PLANS).iterdir())
+    except FileNotFoundError:
+        return []
+    return [path for path in found if path.name.partition(".")[0][-ID_LENGTH:] in chosen]
+
+
 def sizes(path: Path) -> list[int]:
     """The size of a file, or of each file in a folder. Raises OSError if one can't be read."""
 
@@ -141,6 +158,25 @@ def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
 
     with closing(database.open_to_read(path)) as opened:
         return {session: about(session) for session in sessions}
+
+
+def known_ids(path: Path) -> frozenset[str]:
+    """The ids of the sessions that the database has, some of which may have no files."""
+    with closing(database.open_to_read(path)) as opened:
+        found = opened.execute("SELECT id FROM sessions")
+        return frozenset(id_ for (id_,) in found if ID.fullmatch(id_))
+
+
+def still_held(path: Path, sessions: Iterable[str]) -> tuple[str, ...]:
+    """A line for each of some deleted sessions that the database still has something of."""
+    with closing(database.open_to_read(path)) as opened:
+        held = [(one, *opened.execute(HELD, {"id": one}).fetchone()) for one in sessions]
+    return tuple(
+        f"{session} can still be found: the transcripts of other sessions, forked or resumed from "
+        f"it, hold {number} of its messages and tool calls"
+        for session, number in held
+        if number
+    )
 
 
 def files_in(paths: Iterable[Path]) -> str:
@@ -170,11 +206,16 @@ def describe_one(session: str, named: Named, known: Known | None, chosen: Collec
     )
 
 
-def describe(named: Named, known: Mapping[str, Known | None], history: Path) -> str:
-    """What deleting some sessions would take away, and what it would leave."""
+def describe(
+    named: Named, known: Mapping[str, Known | None], beside: Path, missing: Path | None
+) -> str:
+    """What deleting some sessions would take away, and what it would leave. Missing is where the
+    archive would be, if there is none."""
     stays = (
-        f"prompts typed in a terminal, in {shorten(str(history))}",
+        *(f"a plan, in {shorten(str(path))}" for path in find_plans(beside, known)),
+        f"prompts typed in a terminal, in {shorten(str(beside / 'history.jsonl'))}",
         "entries in the desktop app, for sessions run there: delete them there first",
+        "anything else that Claude Code keeps, such as debug logs, task lists and pasted text",
         "whatever Anthropic keeps on its servers",
     )
     total = f"{len(known)} sessions: {files_in(every(named))}"
@@ -182,6 +223,7 @@ def describe(named: Named, known: Mapping[str, Known | None], history: Path) -> 
         "To be deleted for good, with no way to bring it back:",
         *(describe_one(session, named, about, known) for session, about in known.items()),
         *([total] if len(known) > 1 else []),
+        *([f"There is no archive in {shorten(str(missing))}."] if missing else []),
         "\n    ".join(("Not deleted:", *stays)),
     )
     return "\n\n".join("\n".join(map(visible, block.split("\n"))) for block in blocks)
@@ -208,8 +250,8 @@ def delete_all(paths: Iterable[Path]) -> str | None:
     return None
 
 
-def remove(named: Named, archive: Path, path: Path) -> Outcome:
-    """Delete what is named after some sessions, and build the database again without them.
+def remove(named: Named, chosen: Collection[str], archive: Path, path: Path) -> Outcome:
+    """Delete what is named after the sessions chosen, and build the database again without them.
 
     The database goes first. If this is cut off, it can't then be left with their text in it,
     and the next harvest builds it again. The archive's copies go last, once Claude Code's files have
@@ -227,4 +269,8 @@ def remove(named: Named, archive: Path, path: Path) -> Outcome:
         left = f"not everything was deleted: {problem}. Put that right and run this again."
         return Outcome(rebuilt.counts, (left, *rebuilt.problems))
     deleted = Outcome(Counter({f"{'file' if number == 1 else 'files'} deleted": number}))
-    return deleted + Outcome(rebuilt.counts, rebuilt.problems)
+    try:
+        held = still_held(path, chosen) if archive.exists() else ()
+    except database.Unusable, sqlite3.Error:
+        held = ()  # it couldn't be built, which is a problem that rebuilt has already
+    return deleted + Outcome(rebuilt.counts, rebuilt.problems, held)

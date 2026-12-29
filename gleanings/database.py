@@ -278,6 +278,7 @@ def load(archive: Path, database: sqlite3.Connection) -> Outcome:
 
 def rebuild(archive: Path, path: Path) -> Outcome:
     """Load everything into a new database, which takes its place only once it is complete."""
+    path = path.resolve()  # so that a symlink to it stays one, and what it points to is replaced
     new = path.with_name(f"{path.name}.new")
     new.unlink(missing_ok=True)  # left by a rebuild that was cut off
     try:
@@ -291,10 +292,13 @@ def rebuild(archive: Path, path: Path) -> Outcome:
 
 
 def discard(path: Path) -> None:
-    """Delete the database, and anything that a load or a rebuild left beside it when cut off."""
-    for name in (path.name, f"{path.name}.new"):
-        for left in (name, f"{name}-journal"):
-            path.with_name(left).unlink(missing_ok=True)
+    """Delete the database, and anything that a load or a rebuild left beside it when cut off. If it
+    is reached through a symlink, that stays, and what it points to goes."""
+    real = path.resolve()
+    real.unlink(missing_ok=True)
+    for place in (real, path):
+        for end in ("-journal", ".new", ".new-journal"):
+            place.with_name(f"{place.name}{end}").unlink(missing_ok=True)
 
 
 def update(archive: Path, path: Path) -> Outcome:

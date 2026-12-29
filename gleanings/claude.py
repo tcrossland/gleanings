@@ -9,10 +9,12 @@ import os
 import subprocess
 import tempfile
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, NamedTuple
 
 COMMAND = "claude"
 TIMEOUT = 900  # seconds
+FOLDER = "~/.claude"  # where Claude Code keeps everything, unless CLAUDE_CONFIG_DIR says otherwise
 SOON = 30  # seconds, for an answer that doesn't need a model
 
 
@@ -93,8 +95,15 @@ class Unanswered(Exception):
     """The claude command didn't say which sessions are running, and why."""
 
 
+def own_folder() -> Path:
+    """The folder whose sessions the claude command would speak for."""
+    given = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(FOLDER).expanduser() if given is None else Path(given)
+
+
 def running() -> frozenset[str]:
-    """The ids of the sessions that have a process, in a terminal or in the desktop app."""
+    """The ids of the sessions that have a process, in a terminal or in the desktop app. Only those
+    of own_folder are known."""
     with tempfile.TemporaryDirectory(prefix="gleanings-") as folder:  # which has no settings
         try:
             done = subprocess.run(

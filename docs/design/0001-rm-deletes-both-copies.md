@@ -19,13 +19,17 @@ about each session instead. Without any of these it only lists what would go.
 
 - It is the only command that deletes from the archive or from Claude Code's folders. No other may call the code that
   does.
-- It deletes nothing if any of the sessions has a running process, or if it can't tell. `-f` doesn't override that.
+- It deletes nothing if any of the sessions has a running process, or if it can't tell. `-f` doesn't override that. The
+  `claude` command speaks only for its own config folder, so that has to be the one deleted from.
+- It doesn't run while `summarise` does, which could store a summary of a session just deleted. A second lock sees to
+  that, as `summarise` can run for longer than `harvest` should have to wait.
 - It accepts only ids that are UUIDs, and follows no symlinks.
 - The database goes first and the archive's copies last. If `rm` is cut off, running it again finishes the job.
 
 ## Consequences
 
-- Sessions can be removed from this computer with one command, apart from the traces that `rm` names.
+- One command removes a session's transcript, its copies and its file history. Other traces stay, such as plans, prompts
+  in Claude Code's history, and text repeated in a forked or resumed session. `rm` says so, but doesn't delete them.
 - There is no undo. The list, the consent and the refusals are all that prevent a mistake.
 - Two invariants in `CLAUDE.md` now name `rm` as their exception.
 - `rm` depends on how Claude Code names its files. If that changes, `rm` may leave some behind.

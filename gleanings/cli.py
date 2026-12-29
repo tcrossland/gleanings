@@ -54,6 +54,7 @@ from gleanings.summarise import (
 )
 
 SOURCE = "~/.claude/projects"
+SUMMARISING = ".summarising"  # a lock that summarise shares with itself, and rm doesn't share
 HOME = "~/.local/share/gleanings"
 NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 NAMED = 5  # sessions, when an id fits several
@@ -83,16 +84,22 @@ def check_apart(source: Path, home: Path) -> None:
 @contextmanager
 def sole_use(home: Path) -> Iterator[None]:
     """Hold the lock that stops harvest and rm from running at the same time, or twice at once."""
+    with locked(home, ".lock", fcntl.LOCK_EX, "another harvest or rm is running"):
+        yield
+
+
+@contextmanager
+def locked(home: Path, name: str, kind: int, otherwise: str) -> Iterator[None]:
     try:
         home.mkdir(parents=True, exist_ok=True)
-        lock = (home / ".lock").open("w")
+        lock = (home / name).open("w")
     except OSError as error:
         raise Refused(f"can't write to {home}: {error.strerror}") from error
     with lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, kind | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise Refused("another harvest or rm is running") from error
+            raise Refused(otherwise) from error
         yield
 
 
@@ -238,6 +245,15 @@ def whole_id(found: Sequence[str], given: str) -> str:
 
 
 def run_summarise(options: argparse.Namespace) -> int:
+    if not (options.yes and options.home.is_dir()):
+        return summarise_chosen(options)
+    os.umask(0o077)  # as in harvest
+    # Several can run at once, but not with rm, or one could store a summary of a deleted session.
+    with locked(options.home, SUMMARISING, fcntl.LOCK_SH, "rm is running, so try again after it"):
+        return summarise_chosen(options)
+
+
+def summarise_chosen(options: argparse.Namespace) -> int:
     if options.again and not options.sessions:  # a second try would pay for every one again
         raise Refused("--again needs the ids of the sessions to summarise again")
     filters = chosen(options)
@@ -363,7 +379,18 @@ def run_show(options: argparse.Namespace) -> int:
     return 1 if record.unread else 0
 
 
-def refuse_if_running(sessions: Collection[str]) -> None:
+def refuse_if_running(sessions: Collection[str], others: Path) -> None:
+    """Refuse if any session is in use, or if the claude command can't tell. It speaks only for the
+    folder that it uses itself, which has to be the one that would be deleted from."""
+    asked = claude.own_folder()
+    if not (asked.is_absolute() and asked.exists() and asked.samefile(others)):
+        usual = Path(claude.FOLDER).expanduser()
+        is_usual = usual.exists() and usual.samefile(others)
+        change = "unset CLAUDE_CONFIG_DIR" if is_usual else f"set CLAUDE_CONFIG_DIR to {others}"
+        raise Refused(
+            f"can't tell whether a session is in use: {claude.COMMAND} looks in {asked}, and these "
+            f"are in {others}. To go ahead, {change}"
+        )
     try:
         running = claude.running()
     except claude.Unanswered as error:
@@ -411,22 +438,52 @@ def agreed(sessions: Sequence[str]) -> tuple[str, ...]:
 def beside(source: Path) -> Path:
     """The folder that Claude Code's folder of transcripts is in, even if that is a symlink to
     somewhere else, which has been followed by now."""
-    usual = Path(SOURCE).expanduser()
-    return (usual if usual.resolve() == source else source).parent
+    usual = (Path(claude.FOLDER).expanduser(), claude.own_folder())
+    linked = (one for one in usual if one.is_absolute() and (one / "projects").resolve() == source)
+    return next(linked, source.parent)
+
+
+def refuse_if_away(home: Path) -> None:
+    """Refuse if the archive or the database seems to be on a disk that isn't connected, as what is
+    there would outlive the session."""
+    copies, path = home / "archive", home / "gleanings.db"
+    if not copies.exists() and (copies.is_symlink() or path.exists()):
+        gone = f". If it has gone for good, delete {path} first" if path.exists() else ""
+        raise Refused(
+            f"the archive isn't at {copies.resolve()}. If its disk is away, connect it{gone}"
+        )
+    if not path.resolve().parent.exists() and path.is_symlink():
+        raise Refused(f"the database isn't at {path.resolve()}. If its disk is away, connect it")
+
+
+def ids_in(path: Path) -> frozenset[str]:
+    """The ids that the database has. None if it can't be read, which recall says."""
+    try:
+        return removing.known_ids(path)
+    except database.Unusable, sqlite3.Error:
+        return frozenset()
 
 
 def run_rm(options: argparse.Namespace) -> int:
     check_apart(options.source, options.home)
     copies, path = (options.home / "archive").resolve(), options.home / "gleanings.db"
     others = beside(options.source)
+    refuse_if_away(options.home)
     with nothing_unread():
         every = removing.look(options.source, others, copies)
-        ids = removing.sessions(every)
-        chosen = tuple(dict.fromkeys(whole_id(fitting(ids, one), one) for one in options.sessions))
-        if unknown := [session for session in chosen if session not in ids]:
+        ids, loaded = removing.sessions(every), ids_in(path)
+        fits = [fitting(ids | loaded, one) for one in options.sessions]
+        chosen = tuple(dict.fromkeys(map(whole_id, fits, options.sessions)))
+        if unknown := [session for session in chosen if session not in ids | loaded]:
             raise Refused(f"no files of such a session: {', '.join(unknown)}")
+        if without := [session for session in chosen if session not in ids]:
+            raise Refused(
+                f"no files are named after {', '.join(without)}, though the database has text of it. "
+                "That most likely came from the transcript of a session forked or resumed from it"
+            )
         found = removing.only(every, chosen)
-        described = removing.describe(found, recall(path, chosen), others / "history.jsonl")
+        missing = None if copies.exists() else options.home
+        described = removing.describe(found, recall(path, chosen), others, missing)
     for line in found.skipped:
         print(visible(line), file=sys.stderr)
     incomplete = 1 if found.skipped else 0
@@ -437,17 +494,20 @@ def run_rm(options: argparse.Namespace) -> int:
         )
         return incomplete
     print(described, end="\n\n", flush=True)
-    refuse_if_running(chosen)
+    refuse_if_running(chosen, others)
     if options.interactive and not (chosen := agreed(chosen)):
         print("Nothing has been deleted.")
         return incomplete
     os.umask(0o077)  # as in harvest
-    with sole_use(options.home):
+    summarising = "summarise is running, and could store a summary after this. Try again after it"
+    alone = locked(options.home, SUMMARISING, fcntl.LOCK_EX, summarising)
+    with sole_use(options.home), alone:
+        refuse_if_away(options.home)
         with nothing_unread():  # looked for again, as a harvest may just have added a copy
             found = removing.only(removing.look(options.source, others, copies), chosen)
-        refuse_if_running(chosen)  # asked again, as one may have been opened since
+        refuse_if_running(chosen, others)  # asked again, as one may have been opened since
         print("Deleting, then building the database again.", flush=True)
-        return report(removing.remove(found, copies, path)) or incomplete
+        return report(removing.remove(found, chosen, copies, path)) or incomplete
 
 
 def read_last_harvest(home: Path) -> tuple[str, tuple[str, ...]]:
