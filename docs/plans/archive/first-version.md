@@ -1,11 +1,10 @@
 # Plan: first version   (approved 2026-12-29)
 
-**Status:** in progress — Stage 3 of 3, built, tried on ten sessions and reviewed, to merge
-<!-- The active-plan pointer is the backlog's "Now (this plan)" item. -->
+**Status:** done (2026-12-29)
 
 ## Goal
 
-Build `gleanings` as [the brief](../brief.md) describes it: an archive of compressed transcripts, a searchable database
+Build `gleanings` as [the brief](../../brief.md) describes it: an archive of compressed transcripts, a searchable database
 built from the archive, and summaries on request. Each stage merges on its own and is useful without the next.
 
 ## Out of scope
@@ -117,7 +116,7 @@ Acceptance:
 - A harvest that includes the database still meets the times in stage 1. If it can't, the measured time is recorded and
   the user decides.
 
-## Stage 3 — Summaries   [current]
+## Stage 3 — Summaries   [done 2026-12-29]
 
 **Model:** Opus 5.6 to write the prompt and compare the results. The summaries themselves start on Haiku 5.5, and the
 trial decides whether that is good enough. A judgement, not a measured run.

@@ -11,7 +11,7 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- [ ] First version: archive, database and search, summaries — plan: docs/plans/first-version.md — feat — value: H, effort: M — why now: no age limit is safe to set until the archive exists
+- (none — no active plan)
 
 ## Next
 
