@@ -46,7 +46,9 @@ FROM found JOIN sessions s ON s.id = found.session LEFT JOIN summaries y ON y.se
 WHERE {CHOSEN}
 GROUP BY s.id ORDER BY best, s.id LIMIT :page
 """
-START, END = "\x02", "\x03"  # what SQLite puts round each match
+# What SQLite puts round each match: two characters each, so that a stray one stays part of the text.
+START, END = "\x02[", "]\x03"
+MARK = re.compile(f"({re.escape(START)}|{re.escape(END)})")
 QUOTE = """
 SELECT snippet(passages_index, 0, :start, :end, '…', :length) FROM passages_index
 WHERE passages_index MATCH :query AND rowid = :passage
@@ -130,10 +132,11 @@ def one_line(text: str | None) -> str:
 def as_parts(marked: str) -> tuple[Part, ...]:
     """Text on one line, as one_line has it, split where a match starts or ends.
 
-    A mark that was in the text already only changes what is picked out.
+    A whole mark that was in the text already is dropped, and can change what is picked out.
     """
     parts: list[Part] = []
-    for mark, text in re.findall(f"([{START}{END}]|^)([^{START}{END}]*)", marked):
+    pieces = ("", *MARK.split(marked))
+    for mark, text in zip(pieces[::2], pieces[1::2], strict=True):
         line = re.sub(" +", " ", visible(text))
         if not parts or parts[-1].text.endswith(" "):
             line = line.removeprefix(" ")

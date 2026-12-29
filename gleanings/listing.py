@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from gleanings.ids import enough
-from gleanings.outcome import PLAIN, Style, shorten, styled, visible
+from gleanings.outcome import Style, shorten, styled, visible
 from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
@@ -270,6 +270,6 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
     return "\n\n".join(filter(None, (fitted, totals(listing))))
 
 
-def describe_all(listing: Listing, full: bool, width: int, style: Style = PLAIN) -> str:
+def describe_all(listing: Listing, full: bool, width: int, style: Style) -> str:
     projects = (describe_project(project, full, width, style) for project in listing.projects)
     return "\n\n".join((*projects, totals(listing)))

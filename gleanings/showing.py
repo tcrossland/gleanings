@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from gleanings.archive import copy_path
 from gleanings.listing import indented, own_folder
-from gleanings.outcome import PLAIN, Style, dollars, shorten, styled, visible
+from gleanings.outcome import Style, dollars, shorten, styled, visible
 from gleanings.search import names
 from gleanings.summaries import (
     SAID,
@@ -206,9 +206,7 @@ def exchanges(said: Sequence[Said], style: Style) -> list[str]:
     return found
 
 
-def describe_session(
-    record: Record, source: Path, archive: Path, width: int, style: Style = PLAIN
-) -> str:
+def describe_session(record: Record, source: Path, archive: Path, width: int, style: Style) -> str:
     name, *_ = names(record.title, record.summary.headline if record.summary else "")
     heading = styled(style.heading, clean(f"{record.ended[:10]}  {name}"))
     parts = (

@@ -25,7 +25,7 @@ import gleanings
 from gleanings import archive, claude, database
 from gleanings.ids import FEWEST, starting
 from gleanings.listing import describe_all, describe_briefly, list_summaries
-from gleanings.outcome import PLAIN, Outcome, Style, dollars, shorten, style_for, styled, visible
+from gleanings.outcome import Outcome, Style, dollars, shorten, style_for, styled, visible
 from gleanings.search import Result, names, one_line, search
 from gleanings.selection import as_day
 from gleanings.showing import describe_session, find_session
@@ -151,7 +151,7 @@ def run_search(options: argparse.Namespace) -> int:
     return 0 if results else 1
 
 
-def show_summary(session: Session, summary: Summary, style: Style = PLAIN) -> None:
+def show_summary(session: Session, summary: Summary, style: Style) -> None:
     lines = [visible(line) for line in as_text(summary).splitlines()]
     name, *below = names(session.title, summary.headline)
     heading = styled(style.heading, f"{session.day}  {name}")
@@ -292,7 +292,8 @@ def print_long(text: str) -> None:
 
 def own_style() -> Style:
     """The style for what is printed now."""
-    return style_for(sys.stdout.isatty(), os.environ)
+    terminal = sys.stdout is not None and sys.stdout.isatty()  # it is None if it was closed
+    return style_for(terminal, os.environ)
 
 
 def width() -> int:

@@ -5,6 +5,7 @@ import io
 from unittest import mock
 
 from gleanings.cli import show_summary
+from gleanings.outcome import PLAIN
 from gleanings.summaries import Summary
 from gleanings.summarise import Session
 from tests.support import Sandbox, record
@@ -58,7 +59,9 @@ class IdsTest(Sandbox):
         session = Session(ids[0], "", "2026-01-01", "", "")
         shown = io.StringIO()
         with contextlib.redirect_stdout(shown):
-            show_summary(session, Summary(ids[0], "", "made-up", "", "Goal.", "Outcome.", (), ()))
+            show_summary(
+                session, Summary(ids[0], "", "made-up", "", "Goal.", "Outcome.", (), ()), PLAIN
+            )
         for text in (*texts, shown.getvalue()):
             with self.subTest(text):
                 self.assertIn("zzzz [31m", text)

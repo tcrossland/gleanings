@@ -1,6 +1,8 @@
 """Highlighting: where it goes, when there is none, and that it changes nothing else."""
 
 import re
+import subprocess
+import sys
 import unittest
 
 from gleanings.outcome import HIGHLIGHTED, PLAIN, style_for, styled
@@ -42,6 +44,8 @@ class StyleTest(unittest.TestCase):
             (f"a {START} b{END}", (Part("a ", False), Part("b", True))),
             (f"never {START}closed", (Part("never ", False), Part("closed", True))),
             (f"{END}stray", (Part("stray", False),)),
+            ("one\x02two\x03[three]", (Part("one two [three]", False),)),
+            (f"\x02{START}a]{END}\x03b", (Part("a]", True), Part(" b", False))),
         ):
             with self.subTest(marked):
                 self.assertEqual(as_parts(marked), expected)
@@ -108,6 +112,17 @@ class HighlightingTest(Sandbox):
                 self.assertNotIn("\x1b", piped)
                 self.assertNotIn("\x1b", self.in_terminal(*command, NO_COLOR="1"))
                 self.assertNotIn("\x1b", self.in_terminal(*command, TERM="dumb"))
+
+    def test_output_that_was_closed(self) -> None:
+        for command in self.commands():
+            with self.subTest(command):
+                ran = subprocess.run(
+                    ["/bin/sh", "-c", 'exec "$@" >&-', "sh", sys.executable, "-m", "gleanings"]
+                    + self.with_folders(*command),
+                    check=False,
+                    capture_output=True,
+                )
+                self.assertEqual((ran.returncode, ran.stderr), (0, b""))
 
     def test_nothing_else_differs(self) -> None:
         for command in self.commands():
