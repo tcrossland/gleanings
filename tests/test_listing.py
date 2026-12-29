@@ -186,8 +186,8 @@ class ListingTest(Sandbox):
         self.assertIn("1 matching session had nothing to summarise.", self.listed())
 
     def test_short_has_a_line_for_each_session_in_order_of_time(self) -> None:
-        self.summary(FIRST, self.session(FIRST, "2026-01-02"), headline="Count them all")
-        self.both(SECOND, "2026-01-01", "/made/up/a-very-long-name-of-a-folder")
+        self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count them all")
+        self.both(SECOND, "2026-01-02", "/made/up/a-very-long-name-of-a-folder")
         self.summary(THIRD, self.session(THIRD, "2026-01-03"), source="another")
         self.session(FOURTH, "2026-01-04")
         time = "2026-01-05T00:00:00Z"
@@ -199,8 +199,8 @@ class ListingTest(Sandbox):
         self.assertEqual(
             self.listed("--short"),
             """\
-2026-01-01  20000000  …y-long-name-of-a-folder  Title 2
-2026-01-02  30000000  zoo                       Count them all
+2026-01-01  30000000  zoo                       Count them all
+2026-01-02  20000000  …y-long-name-of-a-folder  Title 2
 2026-01-03  10000000  zoo                       (out of date) Title 1
 2026-01-04  40000000  zoo                       (no summary) Title 4
 2026-01-05  50000000  up                        (no summary) (no title)
@@ -208,8 +208,8 @@ class ListingTest(Sandbox):
 3 summaries. 1 matching session has none. 1 matching session had nothing to summarise.
 """,
         )
-        one = self.listed("--short", "--project", "zoo", "--until", "2026-01-02")
-        self.assertEqual(one.splitlines()[0], "2026-01-02  30000000  zoo  Count them all")
+        one = self.listed("--short", "--project", "zoo", "--until", "2026-01-01")
+        self.assertEqual(one.splitlines()[0], "2026-01-01  30000000  zoo  Count them all")
         self.assertEqual(self.listed("--short", "--since", "2026-01-05").count("\n"), 3)
 
     def test_short_cuts_lines_to_a_terminal_and_not_otherwise(self) -> None:
