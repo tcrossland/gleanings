@@ -24,6 +24,11 @@ applies before citing it. All three were fixed in b65f347, and reverting each fi
   good, and the "set aside" row ignored a transcript that had been rewritten as well as damaged.
 - **Behaviour recorded in the plan but not tested.** Compare the plan's Deviations with the tests.
   On 2026-12-29, copying files directly under the source folder had none.
+- **The same again in `list`.** In the review of 2026-12-29 (b180145..f5d3a92), `summaries.read_all`
+  used `Path.glob`, which skips a folder that can't be read, so `list` said that its session had no
+  summary and exited with 0. A summary whose session isn't in the database was left out unmentioned.
+- **Home prefix as text.** On the same date `outcome.shorten` compared text, so `/made/tomcat` became
+  `~cat` for a home of `/made/tom`.
 
 **Why:** the user will let transcripts expire on the strength of `check`, so a silent omission or a
 wrong replacement is permanent loss.
