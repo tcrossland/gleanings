@@ -48,6 +48,8 @@ class SearchTest(Sandbox):
     def test_home_folder_is_shortened(self) -> None:
         with mock.patch.object(Path, "home", return_value=Path("/made")):
             self.assertIn("\n    ~/up\n", self.run_command("search", "otter")[1])
+        with mock.patch.object(Path, "home", return_value=Path("/ma")):
+            self.assertIn("\n    /made/up\n", self.run_command("search", "otter")[1])
 
     def test_session_with_the_best_passage_comes_first_and_once(self) -> None:
         self.assertEqual(self.found("walrus"), [OWN, OTHER])

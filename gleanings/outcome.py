@@ -27,4 +27,5 @@ def visible(text: str) -> str:
 def shorten(folder: str) -> str:
     """A folder's path, with ~ for the home folder."""
     home = str(Path.home())
-    return folder.replace(home, "~", 1) if folder.startswith(home) else folder
+    inside = folder == home or folder.startswith(f"{home}/")
+    return f"~{folder.removeprefix(home)}" if inside else folder
