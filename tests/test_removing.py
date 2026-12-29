@@ -182,7 +182,7 @@ class RemovingTest(Sandbox):
 
     def test_without_an_archive_none_is_made(self) -> None:
         self.home = self.root / "another"
-        self.assertIn(f"There is no archive in {self.home}.", self.rm(OWN)[1])
+        self.assertIn(f"Nothing is archived in {self.home / 'archive'}.", self.rm(OWN)[1])
         self.removed_without_a_database(OWN)
         self.assertEqual({path.name for path in self.home.iterdir()}, {".lock", ".summarising"})
 
@@ -529,21 +529,64 @@ class RemovingTest(Sandbox):
             before = snapshot(self.source), snapshot(self.history), snapshot(away)
             with self.subTest(name):
                 said = self.refused("rm", OWN, "--yes")
-                self.assertIn(f"isn't at {disk / name}. If its disk is away, connect it", said)
+                self.assertIn(f"at {disk / name}", said)
+                self.assertIn("If its disk is away, connect it", said)
                 after = snapshot(self.source), snapshot(self.history), snapshot(away)
                 self.assertEqual(after, before)
             away.rename(disk)
             (self.home / name).unlink()
             (disk / name).rename(self.home / name)
-        self.archive.rename(away)
-        with self.subTest("a database without an archive"):
-            self.assertIn("If it has gone for good, delete", self.refused("rm", OWN, "--yes"))
-            self.assertTrue((self.source / SESSION).exists())
-        (self.home / "gleanings.db").unlink()
-        self.archive.symlink_to(disk / "archive")
-        with self.subTest("a symlink to an archive, without a database"):
-            self.assertIn("connect it", self.refused("rm", OWN, "--yes"))
-            self.assertTrue((self.source / SESSION).exists())
+
+    def test_advice_for_an_archive_that_has_gone_for_good_works(self) -> None:
+        database_file, kept = self.home / "gleanings.db", self.root / "kept.db"
+        unlink, move = f"remove the symlink {self.archive}", f"move {database_file} somewhere safe"
+        for case, advice in (
+            ("missing", {move}),
+            ("empty", {move}),
+            ("broken", {unlink, move}),
+            ("broken, no database", {unlink}),
+        ):
+            self.session(OWN)
+            self.harvest()
+            self.archive.rename(self.root / case)
+            if case == "empty":  # as the folder of a disk is while the disk is away
+                self.archive.mkdir()
+            if "broken" in case:
+                self.archive.symlink_to(self.root / "nowhere")
+            if "no database" in case:
+                database_file.unlink()
+            before = self.files() if case == "empty" else snapshot(self.source)
+            with self.subTest(case):
+                said = self.refused("rm", OWN, "--yes")
+                self.assertIn("If its disk is away, connect it. If it has gone for good, ", said)
+                self.assertEqual({one for one in (unlink, move) if one in said}, advice)
+                self.assertEqual("may be the only copy of old sessions" in said, move in advice)
+                self.assertNotIn("delete", said)
+                after = self.files() if case == "empty" else snapshot(self.source)
+                self.assertEqual(after, before)
+                if unlink in advice:
+                    self.archive.unlink()
+                if move in advice:
+                    database_file.rename(kept)
+                self.removed_without_a_database(OWN)
+                self.assertFalse((self.source / SESSION).exists())
+
+    def test_empty_archive_that_nothing_was_loaded_from_is_no_obstacle(self) -> None:
+        for path in self.source.iterdir():
+            path.rename(self.root / path.name)
+        self.home = self.root / "another"
+        self.run_command("harvest")  # finds nothing, and makes a database
+        (self.home / "archive").mkdir(exist_ok=True)
+        (self.root / PROJECT).rename(self.source / PROJECT)
+        self.assertTrue((self.home / "gleanings.db").exists())
+        self.assertIn("Nothing is archived in", self.rm(OWN)[1])
+        self.removed(OWN)
+
+    def test_archive_that_cannot_be_read_stops_it(self) -> None:
+        self.archive.chmod(0)
+        self.addCleanup(self.archive.chmod, 0o700)
+        self.assertIn(f"can't read {self.archive}", self.refused("rm", OWN, "--yes"))
+        self.assertTrue((self.source / SESSION).exists())
 
     def test_it_says_when_another_transcript_still_holds_the_session(self) -> None:
         self.running()

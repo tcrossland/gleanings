@@ -167,6 +167,12 @@ def known_ids(path: Path) -> frozenset[str]:
         return frozenset(id_ for (id_,) in found if ID.fullmatch(id_))
 
 
+def was_loaded(path: Path) -> bool:
+    """Whether the database has anything that came from the archive."""
+    with closing(database.open_to_read(path)) as opened:
+        return bool(opened.execute("SELECT EXISTS (SELECT 1 FROM files)").fetchone()[0])
+
+
 def still_held(path: Path, sessions: Iterable[str]) -> tuple[str, ...]:
     """A line for each of some deleted sessions that the database still has something of."""
     with closing(database.open_to_read(path)) as opened:
@@ -210,7 +216,7 @@ def describe(
     named: Named, known: Mapping[str, Known | None], beside: Path, missing: Path | None
 ) -> str:
     """What deleting some sessions would take away, and what it would leave. Missing is where the
-    archive would be, if there is none."""
+    archive would be, if there is none or it is empty."""
     stays = (
         *(f"a plan, in {shorten(str(path))}" for path in find_plans(beside, known)),
         f"prompts typed in a terminal, in {shorten(str(beside / 'history.jsonl'))}",
@@ -223,7 +229,7 @@ def describe(
         "To be deleted for good, with no way to bring it back:",
         *(describe_one(session, named, about, known) for session, about in known.items()),
         *([total] if len(known) > 1 else []),
-        *([f"There is no archive in {shorten(str(missing))}."] if missing else []),
+        *([f"Nothing is archived in {shorten(str(missing))}."] if missing else []),
         "\n    ".join(("Not deleted:", *stays)),
     )
     return "\n\n".join("\n".join(map(visible, block.split("\n"))) for block in blocks)

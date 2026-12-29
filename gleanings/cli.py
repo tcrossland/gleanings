@@ -443,17 +443,39 @@ def beside(source: Path) -> Path:
     return next(linked, source.parent)
 
 
+def has_none(copies: Path) -> bool:
+    """Whether there is no archive, or an empty one. Raises OSError if it can't be read."""
+    return not copies.exists() or not any(copies.iterdir())
+
+
 def refuse_if_away(home: Path) -> None:
     """Refuse if the archive or the database seems to be on a disk that isn't connected, as what is
-    there would outlive the session."""
+    there would outlive the session. A disk's folder can be there without it, and is then empty."""
     copies, path = home / "archive", home / "gleanings.db"
-    if not copies.exists() and (copies.is_symlink() or path.exists()):
-        gone = f". If it has gone for good, delete {path} first" if path.exists() else ""
-        raise Refused(
-            f"the archive isn't at {copies.resolve()}. If its disk is away, connect it{gone}"
-        )
     if not path.resolve().parent.exists() and path.is_symlink():
         raise Refused(f"the database isn't at {path.resolve()}. If its disk is away, connect it")
+    broken, loaded = copies.is_symlink() and not copies.exists(), path.exists() and has_files(path)
+    if has_none(copies) and (broken or loaded):
+        remedies = (
+            *([f"remove the symlink {copies}"] if broken else []),
+            *([f"move {path} somewhere safe"] if path.exists() else []),
+        )
+        warning = (
+            ". That database may be the only copy of old sessions, and it keeps the text of these"
+        )
+        raise Refused(
+            f"there is no archive at {copies.resolve()}, or it is empty. If its disk is away, connect "
+            f"it. If it has gone for good, {' and '.join(remedies)}, then run this again"
+            f"{warning if path.exists() else ''}"
+        )
+
+
+def has_files(path: Path) -> bool:
+    """Whether the database was loaded from an archive with anything in it, as far as can be told."""
+    try:
+        return removing.was_loaded(path)
+    except database.Unusable, sqlite3.Error:
+        return True
 
 
 def ids_in(path: Path) -> frozenset[str]:
@@ -468,8 +490,8 @@ def run_rm(options: argparse.Namespace) -> int:
     check_apart(options.source, options.home)
     copies, path = (options.home / "archive").resolve(), options.home / "gleanings.db"
     others = beside(options.source)
-    refuse_if_away(options.home)
     with nothing_unread():
+        refuse_if_away(options.home)
         every = removing.look(options.source, others, copies)
         ids, loaded = removing.sessions(every), ids_in(path)
         fits = [fitting(ids | loaded, one) for one in options.sessions]
@@ -482,7 +504,7 @@ def run_rm(options: argparse.Namespace) -> int:
                 "That most likely came from the transcript of a session forked or resumed from it"
             )
         found = removing.only(every, chosen)
-        missing = None if copies.exists() else options.home
+        missing = copies if has_none(copies) else None
         described = removing.describe(found, recall(path, chosen), others, missing)
     for line in found.skipped:
         print(visible(line), file=sys.stderr)
@@ -502,8 +524,8 @@ def run_rm(options: argparse.Namespace) -> int:
     summarising = "summarise is running, and could store a summary after this. Try again after it"
     alone = locked(options.home, SUMMARISING, fcntl.LOCK_EX, summarising)
     with sole_use(options.home), alone:
-        refuse_if_away(options.home)
         with nothing_unread():  # looked for again, as a harvest may just have added a copy
+            refuse_if_away(options.home)
             found = removing.only(removing.look(options.source, others, copies), chosen)
         refuse_if_running(chosen, others)  # asked again, as one may have been opened since
         print("Deleting, then building the database again.", flush=True)
