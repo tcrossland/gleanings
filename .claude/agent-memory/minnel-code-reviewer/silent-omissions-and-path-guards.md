@@ -29,6 +29,10 @@ applies before citing it. All three were fixed in b65f347, and reverting each fi
   summary and exited with 0. A summary whose session isn't in the database was left out unmentioned.
 - **Home prefix as text.** On the same date `outcome.shorten` compared text, so `/made/tomcat` became
   `~cat` for a home of `/made/tom`.
+- **Those two are fixed in 27451eb and 3359d76**, and reverting parts of each made a test fail (re-run
+  of 2026-12-29, f5d3a92..27451eb). What was left, and fixed after that run: `listing.totals` with only
+  strays said "0 summaries. Every matching session has one.", and `list` didn't mention a damaged file
+  whose session isn't in the database. After a new count is added to a total, try it with every other count at zero.
 
 **Why:** the user will let transcripts expire on the strength of `check`, so a silent omission or a
 wrong replacement is permanent loss.
