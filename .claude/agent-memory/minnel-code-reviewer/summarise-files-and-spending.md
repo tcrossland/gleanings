@@ -1,0 +1,25 @@
+---
+name: summarise-files-and-spending
+description: Ways the summarise half of gleanings goes wrong - summary files that stop every harvest, guards harvest has and summarise lacks, spending that goes unreported, tests that pass for another reason
+metadata:
+  type: project
+---
+
+Found in the stage 3 review (2026-12-29, range 8a510e0..00de6ef). Check that each still applies
+before citing it.
+
+- **One bad summary file stops everything.** `summaries.read` checks that fields are there, not
+  their types. A wrong type, or half a surrogate pair in a model's answer, raises an uncaught error
+  in `read_all` or `add_summaries`, so `harvest` fails on every run until the file is deleted.
+- **A guard on one command only.** `harvest` and `check` call `check_apart`; `summarise` writes to
+  the archive without it, so an archive symlinked into the source is written through.
+- **Spending not reported.** A timeout counts as a cost of 0. `plan` drops the lines about
+  unreadable files, and offers to pay for those sessions again.
+- **Tests that pass for another reason.** `harvest` sets the umask in the test's own process, so the
+  test that a summary is private passes without `send` setting it. Run such checks in a new process.
+
+**Why:** summaries cost money, and `harvest` must keep working before transcripts expire.
+
+**How to apply:** use the stand-in `claude` in `tests/test_summarise.py` in a scratch copy. Ctrl-C
+was tried with 12 slow sessions and stopped cleanly, keeping finished files. See also
+[[database-loading-and-masking]] and [[silent-omissions-and-path-guards]].
