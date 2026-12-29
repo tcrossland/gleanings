@@ -1,6 +1,6 @@
 # Plan: command-line usability, for 0.2.0   (approved 2026-12-29)
 
-**Status:** in progress — Stage 4 of 4, not started
+**Status:** in progress — Stage 4 of 4, built and waiting for review
 
 ## Goal
 
@@ -56,7 +56,7 @@ has none, as every line of it names a session.
 
 ```text
 Last harvest: 2026-01-14 09:30 UTC, 3 days ago
-Not archived: 12 new files and 2 changed ones, the oldest from 2026-01-12. Run `gleanings harvest`.
+Not archived: 12 new files and 2 changed files, the oldest from 2026-01-12. Run `gleanings harvest`.
 Summaries: 40 of 42 sessions have one, and 1 is out of date.
 ```
 
@@ -118,13 +118,13 @@ judgement, not a measured run.
 Model: Opus 5.6. The code is small, but a wrong "nothing is waiting" could lose a transcript. A judgement, not a measured
 run.
 
-- [ ] Have `harvest` record when it finished, unless it found no files — files: `cli.py`
-- [ ] Find what is waiting with the same test that `harvest` uses to skip a file, and count anything that can't be read
+- [x] Have `harvest` record when it finished, unless it found no files — files: `cli.py`
+- [x] Find what is waiting with the same test that `harvest` uses to skip a file, and count anything that can't be read
       as a problem, not as archived — files: `archive.py`
-- [ ] Write `status`, and run it when no command is given — files: a new `status.py`, `cli.py`
-- [ ] Tests: before any harvest; nothing waiting; new, changed and unreadable files; no record of the time; a damaged
+- [x] Write `status`, and run it when no command is given — files: a new `status.py`, `cli.py`
+- [x] Tests: before any harvest; nothing waiting; new, changed and unreadable files; no record of the time; a damaged
       database; that it writes nothing; that `gleanings` alone prints the same
-- [ ] Update the README, the brief and the changelog, and name `status` in the brief's list of commands
+- [x] Update the README, the brief and the changelog, and name `status` in the brief's list of commands
 - Acceptance: after a harvest of made-up files nothing is waiting, and changing one lists it; on the real folders,
   `status` lists the same number of files as the next `harvest` copies or updates, sessions in use apart, and takes under
   two seconds. A walk that compared 8,595 files took 0.5 seconds, and `list` 0.3.
@@ -169,6 +169,11 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
 - 2026-12-29 — all three fixed in `8f176f8`, and checked against the findings without another review, as there was no Warning.
   Each of four faults put into the fixes made a test fail. On `8f176f8`: `python3.15 -m unittest`, run a module at a time,
   214 tests passed; Ruff's check and format, clean; the 46 commands on the real database gave the same result again.
+- 2026-12-29 — Stage 4's checks, on `6d1a002`: `python3.15 -m unittest`, run a module at a time, 233 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 23 faults put into the code made a test
+  fail, two of them only after a test was tightened. On the real transcripts and a clone of the real archive, `status`
+  listed 77 new files and 2 changed, `harvest` then copied 77 and updated 2, and `status` found nothing waiting. It took
+  0.9 to 1.0 seconds, and 2.0 the first time, before the files' details were in memory.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
