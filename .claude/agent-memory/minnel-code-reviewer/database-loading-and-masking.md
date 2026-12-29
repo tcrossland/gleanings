@@ -23,6 +23,14 @@ before citing it.
   changed pattern on short text that nearly matches, and on its own prefix repeated.
 - **A fix proved on one example.** In the same re-run the URL password still leaked after an `@`,
   though the earlier finding named that character. Try every character the finding lists.
+- **A speed fix that masks less.** In the third run (2026-12-29, f5c8eaa..dcb4b57) making the repeats
+  possessive stopped the hang, but a cut-short key with its headers on one line was no longer masked.
+  Compare old and new `mask` on the same list of secrets, not only the new one on its tests. The
+  header lines were also still quadratic when each held another `-----BEGIN`: time units that
+  end in the middle of a line, as well as whole lines.
+- **Order still matters with three parts.** In the same run a session's title differed between grown
+  and rebuilt when the last of three parts had none. Try three parts, equal end times, and a session
+  known only from subagents.
 - **A masking or parser fix needs a higher `SCHEMA_VERSION`**, or databases already built keep the
   old rows, secrets included.
 - **Untested branches.** Removing the unknown-cost rule, the load order, the title fallback or
