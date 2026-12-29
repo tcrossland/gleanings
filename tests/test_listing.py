@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from gleanings.listing import columns, home_project
+from gleanings.outcome import in_units
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import SESSION, Sandbox, record, snapshot
 
@@ -28,7 +29,7 @@ class ListingTest(Sandbox):
     ) -> str:
         """Add a session that ended on a day, and return the name of its project."""
         name = project or "".join(c if c.isalnum() else "-" for c in folder)
-        self.transcript(
+        path = self.transcript(
             record(
                 "user",
                 f"message-{id_}",
@@ -40,7 +41,14 @@ class ListingTest(Sandbox):
             {"type": "custom-title", "customTitle": f"Title {id_[0]}", "sessionId": id_},
             name=f"{name}/{id_}.jsonl",
         )
+        self.pad(path, 2300)
         return name
+
+    def pad(self, path: Path, size: int) -> None:
+        """Bring a transcript up to a size, unless it is larger already."""
+        contents, filler = path.read_bytes(), b'{"type":"mode"%s}\n'
+        spaces = b" " * (size - len(contents) - len(filler % b""))
+        self.write(str(path.relative_to(self.source)), contents + filler % spaces)
 
     def summary(self, id_: str, project: str, said: str = "", **others: object) -> Path:
         path = self.archive / project / f"{id_}.summary.json"
@@ -187,37 +195,40 @@ class ListingTest(Sandbox):
 
     def test_short_has_a_line_for_each_session_in_order_of_time(self) -> None:
         self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count them all")
-        self.both(SECOND, "2026-01-02", "/made/up/a-very-long-name-of-a-folder")
+        long = "/made/up/a-very-long-name-of-a-folder"
+        project = self.both(SECOND, "2026-01-02", long).parent.name
+        self.pad(self.source / project / f"{SECOND}.jsonl", 12_000_000)
         self.summary(THIRD, self.session(THIRD, "2026-01-03"), source="another")
         self.session(FOURTH, "2026-01-04")
         time = "2026-01-05T00:00:00Z"
-        self.transcript(  # where nothing was said
+        silent = self.transcript(  # where nothing was said
             record("user", "meta", "x", sessionId=FIFTH, isMeta=True, timestamp=time),
             name=f"-made-up/{FIFTH}.jsonl",
         )
+        self.pad(silent, 500)
         self.harvest()
         self.assertEqual(
             self.listed(),
             """\
-2026-01-01  30000000  zoo                       Count them all
-2026-01-02  20000000  …y-long-name-of-a-folder  Title 2
-2026-01-03  10000000  zoo                       (out of date) Title 1
-2026-01-04  40000000  zoo                       (no summary) Title 4
-2026-01-05  50000000  up                        (no summary) (no title)
+2026-01-01  30000000  2.3 kB  zoo                       Count them all
+2026-01-02  20000000   12 MB  …y-long-name-of-a-folder  Title 2
+2026-01-03  10000000  2.3 kB  zoo                       (out of date) Title 1
+2026-01-04  40000000  2.3 kB  zoo                       (no summary) Title 4
+2026-01-05  50000000   500 B  up                        (no summary) (no title)
 
 3 summaries. 1 matching session has none. 1 matching session had nothing to summarise.
 """,
         )
         one = self.listed("--project", "zoo", "--until", "2026-01-01")
-        self.assertEqual(one.splitlines()[0], "2026-01-01  30000000  zoo  Count them all")
+        self.assertEqual(one.splitlines()[0], "2026-01-01  30000000  2.3 kB  zoo  Count them all")
         self.assertEqual(self.listed("--since", "2026-01-05").count("\n"), 3)
 
     def test_short_cuts_lines_to_a_terminal_and_not_otherwise(self) -> None:
         self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count " * 40)
         self.harvest()
-        with mock.patch.dict(os.environ, COLUMNS="50"):
+        with mock.patch.dict(os.environ, COLUMNS="58"):
             line, *_ = self.listed().splitlines()
-            self.assertEqual(line, "2026-01-01  30000000  zoo  Count Count Count Coun…")
+            self.assertEqual(line, "2026-01-01  30000000  2.3 kB  zoo  Count Count Count Coun…")
         elsewhere = mock.patch("os.get_terminal_size", side_effect=OSError)
         with elsewhere, mock.patch.dict(os.environ, COLUMNS="0"):
             line, *_ = self.listed().splitlines()
@@ -228,11 +239,11 @@ class ListingTest(Sandbox):
         other = self.session(SECOND, "2026-01-02", "/made/動物園", project="-made----")
         self.summary(SECOND, other, headline="Count")
         self.harvest()
-        with mock.patch.dict(os.environ, COLUMNS="50"):
+        with mock.patch.dict(os.environ, COLUMNS="58"):
             wide, other, *_ = self.listed().splitlines()
-        # 30 columns before the name, 9 characters of two columns each, and one for the "…"
-        self.assertEqual(wide, f"2026-01-01  30000000  zoo     {'海' * 9}…")
-        self.assertEqual(other, "2026-01-02  20000000  動物園  Count")
+        # 38 columns before the name, 9 characters of two columns each, and one for the "…"
+        self.assertEqual(wide, f"2026-01-01  30000000  2.3 kB  zoo     {'海' * 9}…")
+        self.assertEqual(other, "2026-01-02  20000000  2.3 kB  動物園  Count")
 
     def test_accents_added_to_a_character_take_no_columns(self) -> None:
         self.assertEqual([columns(text) for text in ("e\u0301", "é", "海", "")], [1, 1, 2, 0])
@@ -253,6 +264,50 @@ class ListingTest(Sandbox):
         for line in self.listed().splitlines()[:3]:
             code, out, _ = self.run_command("show", line.split()[1])
             self.assertEqual((code, out[:10]), (0, line[:10]))
+
+    def test_size_is_the_originals_and_outlives_it(self) -> None:
+        path = self.source / self.session(FIRST, "2026-01-01") / f"{FIRST}.jsonl"
+        self.pad(path, 40_000)
+        self.write(f"{path.parent.name}/{FIRST}/tool-results/big.txt", b"x" * 90_000)
+        self.harvest()
+        self.assertLess(self.copy(f"{path.parent.name}/{FIRST}.jsonl").stat().st_size, 4000)
+        path.unlink()
+        self.assertIn(f"  {FIRST[:8]}  40 kB  zoo  ", self.listed())
+
+    def test_size_that_cannot_be_read_is_a_question_mark(self) -> None:
+        damaged = self.copy(f"{self.session(FIRST, '2026-01-01')}/{FIRST}.jsonl")
+        self.transcript(  # a session known only from a subagent
+            record("user", "m", "x", sessionId=SECOND, cwd="/made/zoo"),
+            name=f"-made-zoo/{SECOND}/subagents/agent-a.jsonl",
+        )
+        self.session(THIRD, "2026-01-03")
+        self.transcript(  # an id that no file could have
+            record("user", "n", "x", sessionId="40000000\0", cwd="/made/zoo"),
+            name="-made-zoo/other.jsonl",
+        )
+        self.harvest()
+        damaged.write_bytes(b"not a copy")
+        sizes = {line[12:16]: line[22:28] for line in self.listed().splitlines()[:-2]}
+        unknown = "     ?"
+        self.assertEqual(
+            sizes, {"3000": unknown, "2000": unknown, "1000": "2.3 kB", "4000": unknown}
+        )
+
+    def test_sizes_are_given_in_units(self) -> None:
+        for size, expected in (
+            (0, "0 B"),
+            (999, "999 B"),
+            (1000, "1.0 kB"),
+            (9_949, "9.9 kB"),
+            (9_950, "10 kB"),
+            (999_499, "999 kB"),
+            (999_500, "1.0 MB"),
+            (764_000_000, "764 MB"),
+            (2_345_000_000, "2.3 GB"),
+            (1_234_000_000_000, "1234 GB"),
+        ):
+            with self.subTest(size):
+                self.assertEqual(in_units(size), expected)
 
     def test_ways_to_ask_for_each_format(self) -> None:
         self.both(FIRST, "2026-01-01")
@@ -283,7 +338,7 @@ class ListingTest(Sandbox):
         self.harvest()
         self.assertEqual(
             self.listed(),
-            "2026-01-01  30000000  zoo  (no summary) Title 3\n\n"
+            "2026-01-01  30000000  2.3 kB  zoo  (no summary) Title 3\n\n"
             "0 summaries. 1 matching session has none.\n",
         )
 

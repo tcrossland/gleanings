@@ -10,8 +10,10 @@ from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+from gleanings.archive import copy_path
+from gleanings.copies import Damaged, original_size
 from gleanings.ids import enough
-from gleanings.outcome import Style, shorten, styled, visible
+from gleanings.outcome import Style, in_units, shorten, styled, visible
 from gleanings.search import names, one_line
 from gleanings.selection import CHOSEN, parameters
 from gleanings.summaries import (
@@ -39,6 +41,7 @@ class Entry(NamedTuple):
     title: str
     summary: Summary
     out_of_date: bool  # the session has gone on since
+    size: int | None  # as find_size gives it
 
 
 class Project(NamedTuple):
@@ -53,6 +56,7 @@ class Bare(NamedTuple):
     ended: str
     title: str
     project: str  # as in Project
+    size: int | None  # as find_size gives it
 
 
 class Line(NamedTuple):
@@ -60,6 +64,7 @@ class Line(NamedTuple):
 
     ended: str
     session: str
+    size: str
     project: str
     name: str
 
@@ -109,6 +114,18 @@ def find_folders(database: sqlite3.Connection) -> dict[str, str]:
     return {name: folder for name, folder in known if times[name] == 1}
 
 
+def find_size(archive: Path, project: str, session: str) -> int | None:
+    """The size of a session's own transcript, in bytes, without its subagents' or saved output.
+
+    It comes from the copy's header, so it is that of the original, as last harvested. None if there
+    is no such copy, as when only a subagent's was found, or if it can't be read.
+    """
+    try:
+        return original_size(copy_path(archive, Path(project) / f"{session}.jsonl"))
+    except OSError, ValueError, Damaged:  # a ValueError if no file could have that name
+        return None
+
+
 def list_summaries(
     database: sqlite3.Connection,
     archive: Path,
@@ -126,12 +143,15 @@ def list_summaries(
     for id_, name, directory, ended, title in database.execute(SESSIONS, chosen).fetchall():
         text = conversation(database, id_)
         key, _ = home_project(name, directory)
+        size = find_size(archive, name, id_)
         if id_ in summaries:
             summary = summaries[id_]
             out_of_date = summary.source != fingerprint(text)
-            entries.setdefault(key, []).append(Entry(id_, ended, title, summary, out_of_date))
+            entries.setdefault(key, []).append(Entry(id_, ended, title, summary, out_of_date, size))
         else:
-            (missing if text else empty).append(Bare(id_, ended, title, folders.get(key, key)))
+            (missing if text else empty).append(
+                Bare(id_, ended, title, folders.get(key, key), size)
+            )
     projects = [Project(folders.get(key, key), tuple(listed)) for key, listed in entries.items()]
     projects.sort(key=lambda one: one.entries[-1].ended)
     every = {id_ for (id_,) in database.execute(EVERY)}
@@ -240,6 +260,10 @@ def cut(line: str, width: int) -> str:
     return f"{kept.rstrip()}…"
 
 
+def as_size(size: int | None) -> str:
+    return "?" if size is None else in_units(size)
+
+
 def describe_briefly(listing: Listing, width: int | None) -> str:
     """A line for each session, with a summary or without, in the order in which they ended.
 
@@ -249,6 +273,7 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
         Line(
             one.ended,
             one.session,
+            as_size(one.size),
             label(project.name),
             f"{'(out of date) ' if one.out_of_date else ''}{names(one.title, one.summary.headline)[0]}",
         )
@@ -256,14 +281,21 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
         for one in project.entries
     )
     others = (
-        Line(one.ended, one.session, label(one.project), f"(no summary) {names(one.title, '')[0]}")
+        Line(
+            one.ended,
+            one.session,
+            as_size(one.size),
+            label(one.project),
+            f"(no summary) {names(one.title, '')[0]}",
+        )
         for one in (*listing.missing, *listing.empty)
     )
     lines = sorted((*summarised, *others))
     widest = max((columns(line.project) for line in lines), default=0)
+    longest = max((len(line.size) for line in lines), default=0)
     printed = [
         f"{line.ended[:10]}  {visible(line.session[: listing.enough])}  "
-        f"{line.project}{' ' * (widest - columns(line.project))}  {line.name}"
+        f"{line.size:>{longest}}  {line.project}{' ' * (widest - columns(line.project))}  {line.name}"
         for line in lines
     ]
     fitted = "\n".join(cut(line, width) if width else line for line in printed)

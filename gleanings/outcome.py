@@ -57,6 +57,17 @@ def dollars(amount: float) -> str:
     return f"${amount:.2f}" if amount >= 0.01 else "less than $0.01"
 
 
+def in_units(size: int) -> str:
+    """A number of bytes in a unit that suits it, counting in thousands as macOS does."""
+    number, unit = float(size), "B"
+    for larger in ("kB", "MB", "GB"):
+        if round(number) < 1000:
+            break
+        number, unit = number / 1000, larger
+    tenths = unit != "B" and number < 9.95  # from there on, it would be rounded to 10.0
+    return f"{number:.{1 if tenths else 0}f} {unit}"
+
+
 def shorten(folder: str) -> str:
     """A folder's path, with ~ for the home folder."""
     home = str(Path.home())

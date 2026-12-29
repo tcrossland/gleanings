@@ -144,15 +144,19 @@ prints one line for each session that ended today or in the seven days before, a
 they ended:
 
 ```text
-2026-01-14  11111111  zoo     Count the walruses and record the number
-2026-01-15  22222222  garden  (no summary) prune-the-roses
+2026-01-14  11111111  2.3 MB  zoo     Count the walruses and record the number
+2026-01-15  22222222  640 kB  garden  (no summary) prune-the-roses
 
 1 summary. 1 matching session has none.
 ```
 
-Each line has the day the session ended, the start of its id, the last part of its project's folder, and its summary's
-headline. Without a headline, it has the session's title in Claude Code. Sessions without a summary are marked, and so
-is any summary that is out of date. The short id is enough for `show`. In a terminal, long lines are cut to fit.
+Each line has the day the session ended, the start of its id, the size of its transcript, the last part of its project's
+folder, and its summary's headline. Without a headline, it has the session's title in Claude Code. Sessions without a
+summary are marked, and so is any summary that is out of date. The short id is enough for `show`. In a terminal, long
+lines are cut to fit.
+
+The size is that of the original transcript when it was last harvested, not of the compressed copy. Subagents and saved
+tool output aren't counted. A `?` means that the archive has no readable copy of the session's own transcript.
 
 `gleanings ls -l` prints the summaries instead, grouped by project, oldest first. It only counts the sessions that have
 none. Each entry gives the goal, the outcome, and how many decisions and unfinished things there are. The session's

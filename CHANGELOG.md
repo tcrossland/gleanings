@@ -4,6 +4,10 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+### Added
+
+- `ls` gives the size of each session's transcript.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

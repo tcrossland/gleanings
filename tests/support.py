@@ -139,5 +139,5 @@ class Sandbox(unittest.TestCase):
     def copies(self) -> list[bytes]:
         return sorted(self.restored(path) for path in self.archive.rglob("*.zst"))
 
-    def transcript(self, *records: object, name: str = SESSION) -> None:
-        self.write(name, b"".join(json.dumps(item).encode() + b"\n" for item in records))
+    def transcript(self, *records: object, name: str = SESSION) -> Path:
+        return self.write(name, b"".join(json.dumps(item).encode() + b"\n" for item in records))
