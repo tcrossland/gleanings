@@ -143,6 +143,10 @@ Each stage has a branch of its own. Run the Definition of Done, then `/minnel:pr
 - 2026-12-29 — all three fixed in `fe37a59`, and checked against the findings without another review, as no code changed
   outside the tests. Each of six faults put into `cli.py` made a test fail. On `fe37a59`: `python3.15 -m unittest`, run a
   module at a time, 195 tests passed; Ruff's check and format, clean.
+- 2026-12-29 — Stage 2's checks, on `e756bfd`: `python3.15 -m unittest`, run a module at a time, 202 tests passed;
+  `uvx ruff@0.17.8 check . && uvx ruff@0.17.8 format --check .`, clean. Each of 14 faults put into the code made a test
+  fail. On the real database, `search`, `summarise` and `ls` chose the same sessions for each of 12 ranges of dates. Six
+  searches gave the same 60 results as before the stage, and the 40 dates that changed went from start to end day.
 
 ## Decisions
 - 2026-12-29 — `ls` first, then dates, highlighting and `status` — because highlighting works on the output that the
