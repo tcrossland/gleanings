@@ -19,7 +19,7 @@ from typing import NamedTuple
 from gleanings import database
 from gleanings.archive import copy_path
 from gleanings.copies import is_current
-from gleanings.folders import as_name, own_folder
+from gleanings.folders import as_name
 from gleanings.ids import enough
 from gleanings.listing import counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
@@ -208,25 +208,17 @@ def matching(path: Path, project: str, since: date, until: date) -> tuple[str, .
         return tuple(id_ for (id_,) in opened.execute(MATCHING, parameters(project, since, until)))
 
 
-def fitting(path: Path, project: str) -> dict[str, bool]:
-    """Whether each project whose folder is known fits a path or part of one, by Claude Code's name
-    for the project. It fits by the same rule as for ls.
-
-    A project is left out if its folder doesn't fit but shares its name with one that would, as
-    /src/foo-bar does with /src/foo/bar. The name can stand for both.
-    """
+def fitting(path: Path, project: str) -> dict[tuple[str, str], bool]:
+    """Whether a path or part of one fits the folder of each session's project, for the sessions whose
+    transcripts name it. They are given by id and Claude Code's name for the project. It fits by the
+    same rule as for ls."""
     with closing(database.open_to_read(path)) as opened:
-        found = opened.execute(FITTING, parameters(project)).fetchall()
-    wanted = [as_name(path).lower() for path in paths(project)] if is_whole(project) else []
-    fit = {name for name, _, fits in found if fits}
-    shared = {
-        name for name, folder, _ in found if any(own_folder(one, folder.lower()) for one in wanted)
-    }
-    return {name: name in fit for name, _, _ in found if name in fit or name not in shared}
+        found = opened.execute(FITTING, parameters(project))
+        return {(session, name): bool(fits) for session, name, fits in found}
 
 
 def in_folders(
-    named: Named, project: str, roots: Collection[Path], known: Mapping[str, bool]
+    named: Named, project: str, roots: Collection[Path], known: Mapping[tuple[str, str], bool]
 ) -> frozenset[str]:
     """The sessions that have something in a folder of a project that fits a path or part of one. Each
     project has a folder in each of the roots. What is directly in a root belongs to none.
@@ -234,22 +226,29 @@ def in_folders(
     They can be more than those that match. The database has one project for each session, and may
     lack the session.
 
-    A project that isn't known to fit or not is told by its name, which has "-" for "/". Text such as
-    "é" fits none of those, as Claude Code's names have "-" for that too, and it would fit them all.
+    A session that isn't known to fit or not is told by the name of the project, which has "-" for
+    "/". That can stand for several folders, so another session's says only that it may fit. Text such
+    as "é" fits no name, as Claude Code's have "-" for that too, and it would fit them all.
     """
     parts = [as_name(path).lower() for path in paths(project)]
+    fit = {name for (_, name), fits in known.items() if fits}
 
-    def fits(name: str) -> bool:
-        if name in known:
-            return known[name]
+    def may_fit(name: str) -> bool:
+        if name in fit:
+            return True
         if is_too_little(parts[0]):
             return False
         if is_whole(project):
             return f"{name.lower()}-".startswith(tuple(f"{part}-" for part in parts))
         return parts[0] in name.lower()
 
+    def fits(path: Path) -> bool:
+        name = path.parent.name
+        told = known.get((owner(path.name) or "", name))
+        return may_fit(name) if told is None else told
+
     def belonging(paths: Iterable[Path]) -> tuple[Path, ...]:
-        return tuple(path for path in paths if path.parent not in roots and fits(path.parent.name))
+        return tuple(path for path in paths if path.parent not in roots and fits(path))
 
     return sessions(Named((), belonging(named.originals), belonging(named.copies), ()))
 
@@ -419,7 +418,10 @@ def questions(
 
     def brief(session: str) -> str:
         about = known[session]
-        return "  ".join((about.day, session[:shown], about.names[0]) if about else (session,))
+        if not about:
+            return session
+        noted = ("(folder assumed)",) if about.assumed else ()
+        return "  ".join((about.day, session[:shown], about.names[0], *noted))
 
     headings = {
         group.sessions[0]: describe_group(

@@ -44,8 +44,9 @@ go on while `-i` asks.
 
 Amended 2026-12-30: a `--project` that starts with `/` means that folder and those in it, in every command, so it can't
 take in a sibling whose name starts the same way. The database now keeps each project's folder, as Claude Code's name for
-it can stand for several. So a session that ended elsewhere is found too, and `rm` goes by the name only for a project
-whose folder isn't known.
+it can stand for several. So a session that ended elsewhere is found too, and `rm` goes by the name only for a session
+whose own transcript doesn't give its project's folder. It marks one that it takes for a session of the only folder known
+with that name.
 
 ## Consequences
 

@@ -816,7 +816,8 @@ class RemovingTest(Sandbox):
         self.write(f"-made-zoo-2/{other_new}.jsonl", b"{}\n")
         before, gone = self.files(), (there, elsewhere, never)
         code, _, err = self.rm("--project", "/made/zoo", "--yes")
-        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [new])
+        # The second isn't known to be in zoo-2, and /made/zoo/2 would have the same name.
+        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [new, other_new])
         self.assertEqual(code, 1)
         kept = {name: at for name, at in before.items() if not any(map(name.count, gone))}
         self.assertEqual(self.files(), kept)
@@ -850,7 +851,7 @@ class RemovingTest(Sandbox):
         self.harvest()
         code, out, err = self.rm("--project", "/made/my.zoo")
         self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [one])
-        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [other, unknown])
+        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [unknown])
         self.assertEqual(code, 1)
 
     def test_sessions_in_a_folder_that_shares_its_name_with_a_known_one_are_named(self) -> None:
@@ -869,9 +870,13 @@ class RemovingTest(Sandbox):
         self.harvest()
         self.write(f"-made-My-zoo/{new}.jsonl", b"{}\n")
         before = self.files()
-        code, _, err = self.rm("--project", "/made/MY/zoo", "--yes")
-        left = {one for one in ids if one in err}
-        self.assertEqual(left, {known, assumed, new})
+        for text in ("/made/MY/zoo", "/made/my", "my/zoo", "made/my/zoo"):
+            with self.subTest(text):
+                code, out, err = self.rm("--project", text)
+                self.assertEqual({one for one in ids if f"    {one}\n" in out}, {below})
+                self.assertEqual({one for one in ids if one in err}, {assumed, new})
+                self.assertEqual(code, 1)
+        code, _, _ = self.rm("--project", "/made/my/zoo", "--yes")
         self.assertEqual(code, 1)
         kept = {name: at for name, at in before.items() if below not in name}
         self.assertEqual(self.files(), kept)
@@ -894,6 +899,10 @@ class RemovingTest(Sandbox):
                 _, out, _ = self.rm(*given)
                 self.assertEqual(out.count("folder assumed"), 1)
                 self.assertIn(f"    {assumed}\n    {note}\n", out)
+        # Whoever answers for them all at the first question has seen only the list above it.
+        _, shown = self.answering("q", "--project", "/made/my-zoo")
+        marked = [line for line in shown.splitlines() if line.endswith("  (folder assumed)")]
+        self.assertEqual([assumed[:8] in line for line in marked], [True])
 
     def test_a_database_without_folders_deletes_nothing(self) -> None:
         before = self.files()

@@ -312,9 +312,9 @@ says `folder assumed`, and where the session was last, so look for that in the l
 
 To delete those as well, give their ids.
 
-If the database doesn't know a project's folder, or knows only another one with the same name, `rm` goes by Claude Code's
-name for it, which has `-` for `/`. So it can name a session of a folder such as `zoo-2` for `/src/zoo`. If the text has
-no letter from A to Z and no digit, as with `é`, it names none of those.
+If a session's transcript never mentions its project's folder, or the session isn't in the database, `rm` goes by Claude
+Code's name for the project, which has `-` for `/`. So it can name such a session of `/src/zoo-2` for `/src/zoo`. If the
+text has no letter from A to Z and no digit, as with `é`, no name fits it.
 
 To choose sessions by the day they ended, give `--since`, `--until` or both, alone or with `--project`:
 

@@ -27,9 +27,9 @@ CHOSEN = f"""
     AND s.ended >= :since AND substr(s.ended, 1, 10) <= :until
 """
 
-# Each project's folders that are known, by name, and whether each fits.
+# The sessions whose own transcripts name their project's folder, and whether it fits.
 FITTING = f"""
-SELECT DISTINCT s.project, s.folder, {fits("s.project || char(10) || s.folder || '/'")}
+SELECT s.id, s.project, {fits("s.project || char(10) || s.folder || '/'")}
 FROM sessions s WHERE s.folder IS NOT NULL
 """
 
