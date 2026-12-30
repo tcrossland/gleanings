@@ -837,14 +837,63 @@ class RemovingTest(Sandbox):
     def test_two_folders_with_one_name_are_told_apart(self) -> None:
         self.running()
         one, other, unknown = (f"{n}0000000-0000-0000-0000-000000000000" for n in "345")
-        for id_, folder in ((one, "/made/my.zoo"), (other, "/made/my-zoo"), (unknown, "/other")):
-            said = record("user", id_, "walrus", sessionId=id_, cwd=folder)
-            self.transcript(said, name=f"-made-my-zoo/{id_}.jsonl")
+        for id_, *folders in (
+            (one, "/made/my.zoo", "/elsewhere"),
+            (other, "/made/my-zoo"),
+            (unknown, "/other"),
+        ):
+            records = (
+                record("user", f"{id_}{number}", "walrus", sessionId=id_, cwd=folder)
+                for number, folder in enumerate(folders)
+            )
+            self.transcript(*records, name=f"-made-my-zoo/{id_}.jsonl")
         self.harvest()
         code, out, err = self.rm("--project", "/made/my.zoo")
         self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [one])
         self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [other, unknown])
         self.assertEqual(code, 1)
+
+    def test_sessions_in_a_folder_that_shares_its_name_with_a_known_one_are_named(self) -> None:
+        self.running()
+        known, assumed, below, new, sibling = ids = tuple(
+            f"{n}0000000-0000-0000-0000-000000000000" for n in "34567"
+        )
+        for id_, project, folder in (
+            (known, "-made-My-zoo", "/made/My-zoo"),
+            (assumed, "-made-My-zoo", "/elsewhere"),
+            (below, "-made-my-zoo-docs", "/made/my/zoo/docs"),
+            (sibling, "-made-my-zoo-2", "/made/my-zoo-2"),
+        ):
+            said = record("user", id_, "walrus", sessionId=id_, cwd=folder)
+            self.transcript(said, name=f"{project}/{id_}.jsonl")
+        self.harvest()
+        self.write(f"-made-My-zoo/{new}.jsonl", b"{}\n")
+        before = self.files()
+        code, _, err = self.rm("--project", "/made/MY/zoo", "--yes")
+        left = {one for one in ids if one in err}
+        self.assertEqual(left, {known, assumed, new})
+        self.assertEqual(code, 1)
+        kept = {name: at for name, at in before.items() if below not in name}
+        self.assertEqual(self.files(), kept)
+        self.assertIn(new, self.refused("rm", "--project", "/made/my/zoo"))
+
+    def test_a_folder_that_is_only_assumed_is_said_to_be(self) -> None:
+        self.running()
+        known, assumed, unknown = (f"{n}0000000-0000-0000-0000-000000000000" for n in "345")
+        for id_, project, folder in (
+            (known, "-made-my-zoo", "/made/my-zoo"),
+            (assumed, "-made-my-zoo", "/elsewhere"),
+            (unknown, "-made-shop", "/elsewhere"),  # there is no folder to assume
+        ):
+            said = record("user", id_, "walrus", sessionId=id_, cwd=folder)
+            self.transcript(said, name=f"{project}/{id_}.jsonl")
+        self.harvest()
+        note = "folder assumed, as its transcript doesn't name it; last in /elsewhere"
+        for given in (("--project", "/made/my-zoo"), (known, assumed, unknown)):
+            with self.subTest(given):
+                _, out, _ = self.rm(*given)
+                self.assertEqual(out.count("folder assumed"), 1)
+                self.assertIn(f"    {assumed}\n    {note}\n", out)
 
     def test_a_database_without_folders_deletes_nothing(self) -> None:
         before = self.files()
@@ -1188,6 +1237,21 @@ class RemovingTest(Sandbox):
         code, out, err = self.rm("--project", "é")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [here])
+
+    def test_a_known_folder_is_told_by_its_path_even_without_a_letter_in_its_name(self) -> None:
+        self.running()
+        here, new = (f"{n}0000000-0000-0000-0000-000000000000" for n in "34")
+        self.transcript(
+            record("user", "here", "walrus", sessionId=here, cwd="/é"), name=f"--/{here}.jsonl"
+        )
+        self.harvest()
+        self.write(f"--/{new}.jsonl", b"{}\n")
+        for text in ("é", "/é"):
+            with self.subTest(text):
+                code, out, err = self.rm("--project", text)
+                self.assertIn(here, out)
+                self.assertIn(new, err)
+                self.assertEqual(code, 1)
 
     def test_nothing_deleted_still_fails_if_any_was_left_out(self) -> None:
         self.zoo()

@@ -19,12 +19,12 @@ from typing import NamedTuple
 from gleanings import database
 from gleanings.archive import copy_path
 from gleanings.copies import is_current
-from gleanings.folders import as_name
+from gleanings.folders import as_name, own_folder
 from gleanings.ids import enough
 from gleanings.listing import counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
-from gleanings.selection import CHOSEN, FITTING, is_whole, parameters, paths
+from gleanings.selection import CHOSEN, FITTING, FOLDER, is_whole, parameters, paths
 from gleanings.transcripts import is_transcript
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -35,8 +35,9 @@ NAMED = 5  # related sessions
 UNKNOWN = "not in the database"
 
 MATCHING = f"SELECT s.id FROM sessions s WHERE {CHOSEN} ORDER BY s.ended, s.id"
-ABOUT = """
-SELECT s.ended, ifnull(s.title, ''), ifnull(m.headline, ''), s.project, ifnull(s.directory, '')
+ABOUT = f"""
+SELECT s.ended, ifnull(s.title, ''), ifnull(m.headline, ''), s.project, ifnull(s.directory, ''),
+    s.folder IS NULL AND {FOLDER} IS NOT NULL
 FROM sessions s LEFT JOIN summaries m ON m.session = s.id WHERE s.id = ?
 """
 # A fork's transcript repeats what it was made from, so either can hold text of the other.
@@ -74,6 +75,8 @@ class Known(NamedTuple):
     project: str  # its folder, or Claude Code's name for that if the folder can't be told
     names: tuple[str, ...]
     related: tuple[str, ...]  # the sessions it was made from, and those made from it
+    directory: str  # the one it was last in
+    assumed: bool  # its transcript doesn't name its project's folder, but others of the project do
 
 
 class Group(NamedTuple):
@@ -176,10 +179,10 @@ def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
         if not (row := opened.execute(ABOUT, [session]).fetchone()):
             return None
         related = tuple(id_ for (id_,) in opened.execute(RELATED, {"id": session}))
-        project, folder = home_project(*row[3:])
+        project, folder = home_project(*row[3:5])
         # The session's own folder comes first, as the name may stand for several.
         folder = folder or folders.get(project, project)
-        return Known(row[0][:10], folder, names(*row[1:3]), related)
+        return Known(row[0][:10], folder, names(*row[1:3]), related, row[4], bool(row[5]))
 
     with closing(database.open_to_read(path)) as opened:
         folders = find_folders(opened)
@@ -207,10 +210,19 @@ def matching(path: Path, project: str, since: date, until: date) -> tuple[str, .
 
 def fitting(path: Path, project: str) -> dict[str, bool]:
     """Whether each project whose folder is known fits a path or part of one, by Claude Code's name
-    for the project. It fits by the same rule as for ls."""
+    for the project. It fits by the same rule as for ls.
+
+    A project is left out if its folder doesn't fit but shares its name with one that would, as
+    /src/foo-bar does with /src/foo/bar. The name can stand for both.
+    """
     with closing(database.open_to_read(path)) as opened:
-        found = opened.execute(FITTING, parameters(project))
-        return {name: bool(fits) for name, fits in found}
+        found = opened.execute(FITTING, parameters(project)).fetchall()
+    wanted = [as_name(path).lower() for path in paths(project)] if is_whole(project) else []
+    fit = {name for name, _, fits in found if fits}
+    shared = {
+        name for name, folder, _ in found if any(own_folder(one, folder.lower()) for one in wanted)
+    }
+    return {name: name in fit for name, _, _ in found if name in fit or name not in shared}
 
 
 def in_folders(
@@ -364,7 +376,10 @@ def describe_one(session: str, named: Named, about: Known | None, below: Sequenc
         for folder, paths in places.items()
         if any(map(sizes, paths))
     ]
-    return "\n    ".join((*heading, *(files or ["only empty folders"]), *below))
+    last = f"; last in {shorten(about.directory)}" if about and about.directory else ""
+    assumed = [f"folder assumed, as its transcript doesn't name it{last}"]
+    noted = assumed if about and about.assumed else []
+    return "\n    ".join((*heading, *noted, *(files or ["only empty folders"]), *below))
 
 
 def describe_group(group: Group, named: Named, below: Sequence[str]) -> str:

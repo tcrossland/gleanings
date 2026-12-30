@@ -27,10 +27,10 @@ CHOSEN = f"""
     AND s.ended >= :since AND substr(s.ended, 1, 10) <= :until
 """
 
-# Whether a project's folder fits, by name, for each that is known.
+# Each project's folders that are known, by name, and whether each fits.
 FITTING = f"""
-SELECT s.project, max({fits("s.project || char(10) || s.folder || '/'")})
-FROM sessions s WHERE s.folder IS NOT NULL GROUP BY s.project
+SELECT DISTINCT s.project, s.folder, {fits("s.project || char(10) || s.folder || '/'")}
+FROM sessions s WHERE s.folder IS NOT NULL
 """
 
 AGO = re.compile(r"(\d+)([dw])", re.ASCII)

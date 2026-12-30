@@ -239,7 +239,7 @@ class ProjectTest(Sandbox):
             link.symlink_to(root)
             everything.symlink_to("/")
             real, moved, other = (f"{n}0000000-0000-0000-0000-000000000000" for n in "123")
-            unread = "40000000-0000-0000-0000-000000000000"
+            unread, unread_there = (f"{n}0000000-0000-0000-0000-000000000000" for n in "45")
             for id_, folder in (
                 (real, str(zoo)),
                 (moved, f"{link}/zoo"),  # from when that was a folder
@@ -249,9 +249,10 @@ class ProjectTest(Sandbox):
                 self.transcript(said, name=f"{as_name(folder)}/{id_}.jsonl")
             self.harvest()
             self.write(f"{as_name(f'{zoo}/docs')}/{unread}.jsonl", b"{}\n")
+            self.write(f"{as_name(f'{link}/zoo/docs')}/{unread_there}.jsonl", b"{}\n")
             for text, expected, left in (
-                (f"{link}/zoo", {real, moved}, [unread]),
-                (f"{link}/zoo/", {real, moved}, [unread]),
+                (f"{link}/zoo", {real, moved}, [unread, unread_there]),
+                (f"{link}/zoo/", {real, moved}, [unread, unread_there]),
                 (str(zoo), {real}, [unread]),
             ):
                 with self.subTest(text):

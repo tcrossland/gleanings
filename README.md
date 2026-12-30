@@ -300,8 +300,8 @@ use `--yes`. For the folder you are in and those in it, give `--project "$PWD"`.
 needs a letter or a digit.
 
 Claude Code has one name for folders such as `/src/foo-bar` and `/src/foo/bar`. If a session's transcript never mentions
-its project's folder, it is taken to be in the only one known with that name, which can be the wrong one. So read the list
-for a whole path too.
+its project's folder, it is taken to be in the only one known with that name, which can be the wrong one. `rm` then
+says `folder assumed`, and where the session was last, so look for that in the list before you use `--yes`.
 
 `rm` names any other session that has files in a folder that fits, leaves it out, and exits with 1. There are two kinds:
 
@@ -312,9 +312,9 @@ for a whole path too.
 
 To delete those as well, give their ids.
 
-If the database doesn't know a project's folder, `rm` goes by Claude Code's name for it, which has `-` for `/`. So it can
-name a session of a folder such as `zoo-2` for `/src/zoo`. If the text has no letter from A to Z and no digit, as with
-`é`, it names none of those.
+If the database doesn't know a project's folder, or knows only another one with the same name, `rm` goes by Claude Code's
+name for it, which has `-` for `/`. So it can name a session of a folder such as `zoo-2` for `/src/zoo`. If the text has
+no letter from A to Z and no digit, as with `é`, it names none of those.
 
 To choose sessions by the day they ended, give `--since`, `--until` or both, alone or with `--project`:
 

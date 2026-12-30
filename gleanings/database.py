@@ -94,8 +94,9 @@ ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed),
 # A session's cost is a running total, so the highest is taken for the latest. Nothing guarantees
 # that, but no transcript has been seen where it fell. Its description comes from its own transcript,
 # and from the one that ended last if there are several. The order of loading still decides between
-# two that ended together, between titles when the last has none, and between subagents when the
-# session's own transcript wasn't found.
+# two that ended together, between titles when the last has none, between subagents when the session's
+# own transcript wasn't found, and whether a folder that only a subagent's gives is kept when the
+# session went to another project and back.
 ADD_SESSION = """
 INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
@@ -108,7 +109,7 @@ ON CONFLICT (id) DO UPDATE SET
     branch = iif(excluded.described >= ifnull(described, ''), excluded.branch, branch),
     title = CASE WHEN excluded.described >= ifnull(described, '') THEN ifnull(excluded.title, title)
         WHEN excluded.described IS NOT NULL THEN ifnull(title, excluded.title) ELSE title END,
-    folder = CASE  -- it goes with the project, and any transcript in that can give it
+    folder = CASE  -- it goes with the project, from any transcript in that
         WHEN excluded.described >= ifnull(described, '')
             THEN ifnull(excluded.folder, iif(excluded.project = project, folder, NULL))
         ELSE ifnull(folder, iif(excluded.project = project, excluded.folder, NULL)) END,

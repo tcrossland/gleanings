@@ -10,7 +10,7 @@ def as_name(folder: str) -> str:
 
 
 def own_folder(project: str, directory: str) -> str:
-    """The folder of a project, looked for above the directory that a session was last in.
+    """The folder of a project, looked for in a directory that a session was in and those above it.
 
     The name alone doesn't give it, as "-" stands for several characters. Empty if it isn't there.
     """
