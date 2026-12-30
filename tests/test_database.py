@@ -66,7 +66,20 @@ class DatabaseTest(Sandbox):
         times = "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:10.000Z"
         self.assertEqual(
             self.rows("SELECT * FROM sessions"),
-            [(OWN, "-made-up-project", "/made/up", "main", "Chosen", *times, 2.5, 0, times[1])],
+            [
+                (
+                    OWN,
+                    "-made-up-project",
+                    "/made/up",
+                    "main",
+                    "Chosen",
+                    *times,
+                    2.5,
+                    0,
+                    None,
+                    times[1],
+                )
+            ],
         )
 
     def test_prompt_sent_while_claude_was_working_is_kept(self) -> None:
@@ -442,6 +455,50 @@ class DatabaseTest(Sandbox):
         self.assertEqual(code, 1)
         self.assertIn(f"not loaded into the database: {SESSION}.zst", err)
         self.assertEqual(self.rows("SELECT text FROM messages"), [("whole",)])
+
+    def test_folder_of_the_project_is_kept(self) -> None:
+        zoo, shop = "-made-zoo", "-made-shop"
+        aside = f"{zoo}/{OWN}/subagents/agent-a.jsonl"
+        for files, expected in (
+            # Each has the directories that the session was in, in a transcript of a given day.
+            ({f"{zoo}/{OWN}.jsonl": (1, "/made/zoo", "/elsewhere")}, "/made/zoo"),
+            ({f"{zoo}/{OWN}.jsonl": (1, "/other", "/made/zoo/docs", "/elsewhere")}, "/made/zoo"),
+            ({f"{zoo}/{OWN}.jsonl": (1, "/elsewhere")}, None),
+            ({f"{zoo}/{OWN}.jsonl": (1, "/elsewhere"), aside: (2, "/made/zoo")}, "/made/zoo"),
+            ({aside: (1, "/made/zoo")}, "/made/zoo"),
+            # The one that ended last gives the project, and only its folder will do.
+            (
+                {f"{zoo}/{OWN}.jsonl": (1, "/made/zoo"), f"{shop}/{OWN}.jsonl": (2, "/made/shop")},
+                "/made/shop",
+            ),
+            ({f"{zoo}/{OWN}.jsonl": (1, "/made/zoo"), f"{shop}/{OWN}.jsonl": (2, "/other")}, None),
+            ({f"{zoo}/{OWN}.jsonl": (2, "/other"), f"{shop}/{OWN}.jsonl": (1, "/made/shop")}, None),
+        ):
+            for names in (list(files), list(files)[::-1]):
+                with self.subTest(names=names, files=files):
+                    shutil.rmtree(self.source)
+                    shutil.rmtree(self.home, ignore_errors=True)
+                    for name in names:
+                        day, *folders = files[name]
+                        agent = {"agentId": "a"} if name == aside else {}
+                        records = (
+                            record(
+                                "user",
+                                f"{name}{number}",
+                                "text",
+                                cwd=folder,
+                                timestamp=f"2026-01-0{day}T00:00:0{number}Z",
+                                **agent,
+                            )
+                            for number, folder in enumerate(folders)
+                        )
+                        self.transcript(*records, name=name)
+                        self.harvest()  # after each, so that they are loaded in this order
+                    self.assertEqual(self.rows("SELECT folder FROM sessions"), [(expected,)])
+                    before = self.rows("SELECT id, project, folder FROM sessions")
+                    (self.home / "gleanings.db").unlink()
+                    self.harvest()
+                    self.assertEqual(self.rows("SELECT id, project, folder FROM sessions"), before)
 
     def test_database_of_another_version_is_rebuilt(self) -> None:
         self.transcript(record("user", "a", "text"))

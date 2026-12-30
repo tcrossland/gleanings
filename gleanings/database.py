@@ -8,7 +8,8 @@ sessions  one row for each session with a message: project (its folder's name), 
           US dollars. cost is empty when Claude Code recorded none, and too low when
           cost_incomplete is 1, as then it knew no price for one of the models. described is when
           the transcript that gave the project, directory, branch and title ended, and is empty if
-          the session's own transcript wasn't found
+          the session's own transcript wasn't found. folder is the project's, and is empty if the
+          session was never in it
 messages  one row for each prompt, reply or other record, once, even if several transcripts hold it.
           text is empty where there was none to keep, as with tool output and thinking. agent is
           the subagent, if any. origin says where a user message came from: "human", "meta" (added
@@ -53,12 +54,12 @@ from gleanings.transcripts import (
 WORKERS = 6  # processes, as parsing holds the interpreter lock
 
 # Raise this when the tables, the parser or the masking change: the database is then rebuilt.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 SCHEMA = """
 CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER, modified INTEGER);
 CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT, directory TEXT, branch TEXT, title TEXT,
     started TEXT, ended TEXT, cost REAL, cost_incomplete INTEGER,
-    described TEXT);
+    folder TEXT, described TEXT);
 CREATE TABLE ancestors (session TEXT, ancestor TEXT, PRIMARY KEY (session, ancestor));
 CREATE TABLE messages (id INTEGER PRIMARY KEY, uuid TEXT UNIQUE, session TEXT, agent TEXT,
     time TEXT, role TEXT, origin TEXT, text TEXT);
@@ -96,7 +97,7 @@ ON CONFLICT (call) DO UPDATE SET failed = ifnull(excluded.failed, failed),
 # two that ended together, between titles when the last has none, and between subagents when the
 # session's own transcript wasn't found.
 ADD_SESSION = """
-INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     started = min(started, excluded.started), ended = max(ended, excluded.ended),
     cost = max(ifnull(cost, excluded.cost), ifnull(excluded.cost, cost)),
@@ -107,6 +108,10 @@ ON CONFLICT (id) DO UPDATE SET
     branch = iif(excluded.described >= ifnull(described, ''), excluded.branch, branch),
     title = CASE WHEN excluded.described >= ifnull(described, '') THEN ifnull(excluded.title, title)
         WHEN excluded.described IS NOT NULL THEN ifnull(title, excluded.title) ELSE title END,
+    folder = CASE  -- it goes with the project, and any transcript in that can give it
+        WHEN excluded.described >= ifnull(described, '')
+            THEN ifnull(excluded.folder, iif(excluded.project = project, folder, NULL))
+        ELSE ifnull(folder, iif(excluded.project = project, excluded.folder, NULL)) END,
     described = max(ifnull(described, excluded.described), ifnull(excluded.described, described))
 """
 INDEX_PASSAGES = """

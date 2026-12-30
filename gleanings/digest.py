@@ -6,7 +6,8 @@ from collections.abc import Collection, Iterator, Sequence
 from typing import NamedTuple
 
 from gleanings import claude
-from gleanings.listing import Entry, Listing, as_name, counted, label, totals
+from gleanings.folders import as_name
+from gleanings.listing import Entry, Listing, counted, label, totals
 from gleanings.outcome import Style, shorten, styled
 from gleanings.search import names, one_line
 from gleanings.summaries import relevant

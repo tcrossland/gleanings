@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from gleanings.archive import copy_path
-from gleanings.listing import as_size, find_size, indented, own_folder
+from gleanings.folders import own_folder
+from gleanings.listing import as_size, find_size, indented
 from gleanings.outcome import Style, dollars, shorten, styled, visible
 from gleanings.search import names
 from gleanings.summaries import (

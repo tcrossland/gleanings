@@ -1,17 +1,17 @@
 """Listing the summaries that sessions already have, by project and in order of time."""
 
-import re
 import sqlite3
 import textwrap
 import unicodedata
 from collections import Counter
 from datetime import date
 from itertools import accumulate
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import NamedTuple
 
 from gleanings.archive import copy_path
 from gleanings.copies import Damaged, original_size
+from gleanings.folders import as_name, own_folder
 from gleanings.ids import enough
 from gleanings.outcome import Style, in_units, shorten, styled, visible
 from gleanings.search import names, one_line
@@ -82,20 +82,6 @@ class Listing(NamedTuple):
     strays: int  # summaries of sessions that the database lacks, if every session was asked for
     unread: tuple[Unread, ...]  # what could hold a summary asked for
     enough: int  # how many characters of an id tell it from every other in the database
-
-
-def as_name(folder: str) -> str:
-    """The name that Claude Code gives to a project in this folder."""
-    return re.sub("[^A-Za-z0-9]", "-", folder)
-
-
-def own_folder(project: str, directory: str) -> str:
-    """The folder of a project, looked for above the directory that a session was last in.
-
-    The name alone doesn't give it, as "-" stands for several characters. Empty if it isn't there.
-    """
-    folders = map(str, (PurePosixPath(directory), *PurePosixPath(directory).parents))
-    return next((folder for folder in folders if as_name(folder) == project), "")
 
 
 def home_project(project: str, directory: str) -> tuple[str, str]:

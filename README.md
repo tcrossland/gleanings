@@ -83,7 +83,9 @@ whole question works too. It can only find words that were used, so if a search 
 
 `search`, `summarise` and `ls` all take these options:
 
-- `--project` takes part of a project's path.
+- `--project` takes part of a project's path, or a whole one that starts with `/`. A whole path, such as `"$PWD"`, means
+  that folder and those in it, so `/src/zoo` leaves out `/src/zoo2`. It finds the sessions of the projects there, even
+  those that ended in another directory, and any other session that ended there.
 - `--since` and `--until` take the first and last day to include. A session belongs to the day it ended, which is the
   date that every command prints for it.
 
@@ -293,19 +295,21 @@ gleanings rm -i --project zoo
 
 This takes the sessions that `gleanings ls --project zoo` lists. As there, the text can be **any part of the path**, so
 `zoo` also fits `~/src/zoo2`, and a session elsewhere that was last in a directory named `zoo`. Read the list before you
-use `--yes`. It needs a letter or a digit, so `.` doesn't stand for the folder you are in.
+use `--yes`. For the folder you are in and those in it, give `--project "$PWD"`. A `.` doesn't stand for that, as the text
+needs a letter or a digit.
 
 `rm` names any other session that has files in a folder that fits, leaves it out, and exits with 1. There are two kinds:
 
-- Those that `ls` doesn't list for that text. A whole path finds only the sessions that were last in that directory or
-  below it, so a session that ended elsewhere is one of these. The last part of the path finds more.
+- Those that `ls` doesn't list for that text, such as a session that went on in another project, which `ls` lists it with.
 - Those that aren't in the database. Run `harvest` first. Any that are still named may be only leftovers, such as saved
   tool output. But they may have a transcript that `harvest` couldn't read, or whose messages it put under another
   session, so look at their files first.
 
 To delete those as well, give their ids.
 
-If the text has no letter from A to Z and no digit, as with `é`, `rm` can't tell which folders fit, and names none.
+If the database doesn't know a project's folder, `rm` goes by Claude Code's name for it, which has `-` for `/`. So it can
+name a session of a folder such as `zoo-2` for `/src/zoo`. If the text has no letter from A to Z and no digit, as with
+`é`, it names none of those.
 
 To choose sessions by the day they ended, give `--since`, `--until` or both, alone or with `--project`:
 

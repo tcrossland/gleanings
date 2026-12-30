@@ -42,6 +42,11 @@ that may have ended after `--until`, or late enough for `--since`, as the archiv
 of its transcripts, a subagent's included. With `--until`, it checks this again just before it deletes, as a session can
 go on while `-i` asks.
 
+Amended 2026-12-30: a `--project` that starts with `/` means that folder and those in it, in every command, so it can't
+take in a sibling whose name starts the same way. The database now keeps each project's folder, as Claude Code's name for
+it can stand for several. So a session that ended elsewhere is found too, and `rm` goes by the name only for a project
+whose folder isn't known.
+
 ## Consequences
 
 - One command removes a session's transcript, its copies and its file history. Other traces stay, such as plans, prompts

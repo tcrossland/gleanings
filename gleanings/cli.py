@@ -68,6 +68,7 @@ SUMMARISING = ".summarising"  # a lock that summarise shares with itself, and rm
 HOME = "~/.local/share/gleanings"
 NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 NAMED = 5  # sessions, when an id fits several
+PROJECT = "part of the project folder's path, or all of it from the first /"
 AS_JSON = "print a JSON array for scripts, with an object for each session"
 NO_FILES = (
     "no files are named after {}, though the database has something of it. "
@@ -705,6 +706,7 @@ def pick_matching(
         by_then = removing.matching(path, project or "", date.min, options.until)
         listed, loaded = removing.matching(path, project or "", *days), removing.known_ids(path)
         ended_then = removing.matching(path, "", *days)
+        known = {} if project is None else removing.fitting(path, project)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(f"can't tell which sessions match {choice}: {error}") from error
     ids = removing.sessions(every)
@@ -713,7 +715,7 @@ def pick_matching(
     settled = listed if options.until == date.max else ()
     unsure = [session for session in by_then if session in late and session not in settled]
     without = [session for session in listed if session not in ids]
-    in_folders = () if project is None else removing.in_folders(every, project, roots)
+    in_folders = () if project is None else removing.in_folders(every, project, roots, known)
     others = sorted(set(in_folders).difference(listed))
     reasons = (
         (f"left out: {NO_FILES}", without),
@@ -951,7 +953,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     )
     remover.add_argument(
         "--project",
-        help="instead of ids, part of the project folder's path: the sessions that ls lists for it, "
+        help=f"instead of ids, {PROJECT}: the sessions that ls lists for it, "
         "and for --since and --until, which can also be given alone",
     )
     consent = remover.add_mutually_exclusive_group()
@@ -978,7 +980,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
             help=f"where the transcripts are; default: {SOURCE}",
         )
     for command in (finder, writer, lister):
-        command.add_argument("--project", default="", help="part of the project folder's path")
+        command.add_argument("--project", default="", help=PROJECT)
     for command in (finder, writer, lister, remover):
         command.add_argument(
             "--since",

@@ -15,6 +15,12 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `rm -i` shows each session's details just before it asks, and asks by project. It also takes `a` for the rest of a project and `q` to stop asking. Ctrl-C at a question deletes nothing.
 - `rm` says so when a session that it deleted is still listed, because the transcript of a fork names it.
 - `ls` prints its last line, the number of summaries, to stderr, and "nothing found" too. So another command can read the list of sessions. `ls -l` and `ls -ll` are as before.
+- `--project` takes text that starts with `/` for a whole path: that folder and those in it. So `/src/zoo` no longer finds `/src/zoo2`, and part of a path can't start with `/`.
+- The database has the folder of each session's project. The next `harvest` builds it again, and until then other commands ask for that.
+
+### Fixed
+
+- `--project` with a path finds a project's sessions that ended in another directory, in `ls`, `search`, `summarise` and `rm`.
 
 ## [0.3.0] - 2026-12-30
 

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from gleanings.folders import own_folder
 from gleanings.masking import mask
 
 # Types of record, and of block within a message, that hold nothing the database keeps.
@@ -83,6 +84,7 @@ class Session(NamedTuple):
     ended: str
     cost: float | None
     cost_incomplete: bool | None
+    folder: str | None  # the project's, if the session was ever in it
 
 
 @dataclass(frozen=True)
@@ -246,6 +248,7 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
     calls: list[Call] = []
     failures: dict[str, bool] = {}
     facts: dict[str, dict[str, Any]] = {}  # by session, a later line's replacing an earlier one's
+    directories: dict[str, dict[str, None]] = {}  # by session, each once and in order
     ancestors: list[tuple[str, str]] = []
     unfamiliar: list[tuple[str, str | None]] = []  # with the version last seen before each
     versions: list[str] = []
@@ -260,18 +263,23 @@ def parse_transcript(lines: Iterable[bytes], project: str) -> Transcript:
         failures |= line.failures
         if line.session:
             facts[line.session] = facts.get(line.session, {}) | line.facts
+            if directory := line.facts.get("directory"):
+                directories.setdefault(line.session, {})[directory] = None
     first = versions[0] if versions else "unknown"  # for lines that come before any version
     return Transcript(
         tuple(messages),
         tuple(call._replace(failed=failures.get(call.call)) for call in calls),
-        summarise_sessions(messages, facts, project),
+        summarise_sessions(messages, facts, directories, project),
         tuple(ancestors),
         Counter(f"{what}, Claude Code {version or first}" for what, version in unfamiliar),
     )
 
 
 def summarise_sessions(
-    messages: Iterable[Message], facts: Mapping[str, Mapping[str, Any]], project: str
+    messages: Iterable[Message],
+    facts: Mapping[str, Mapping[str, Any]],
+    directories: Mapping[str, Iterable[str]],
+    project: str,
 ) -> tuple[Session, ...]:
     """A row for each session with a message. A forked session's transcript can hold two."""
     times: dict[str, list[str]] = {}
@@ -288,6 +296,10 @@ def summarise_sessions(
             max(found),
             facts[session].get("cost"),
             facts[session].get("cost incomplete", False) if "cost" in facts[session] else None,
+            next(
+                filter(None, (own_folder(project, one) for one in directories.get(session, ()))),
+                None,
+            ),
         )
         for session, found in times.items()
     )

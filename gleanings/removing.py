@@ -19,11 +19,12 @@ from typing import NamedTuple
 from gleanings import database
 from gleanings.archive import copy_path
 from gleanings.copies import is_current
+from gleanings.folders import as_name
 from gleanings.ids import enough
-from gleanings.listing import as_name, counted, find_folders, home_project
+from gleanings.listing import counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
-from gleanings.selection import CHOSEN, parameters
+from gleanings.selection import CHOSEN, FITTING, is_whole, parameters, without_slash
 from gleanings.transcripts import is_transcript
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -204,25 +205,41 @@ def matching(path: Path, project: str, since: date, until: date) -> tuple[str, .
         return tuple(id_ for (id_,) in opened.execute(MATCHING, parameters(project, since, until)))
 
 
-def in_folders(named: Named, project: str, roots: Collection[Path]) -> frozenset[str]:
-    """The sessions that have something in a folder whose name fits part of a project's path. Each
+def fitting(path: Path, project: str) -> dict[str, bool]:
+    """Whether each project whose folder is known fits a path or part of one, by Claude Code's name
+    for the project. It fits by the same rule as for ls."""
+    with closing(database.open_to_read(path)) as opened:
+        found = opened.execute(FITTING, {"project": parameters(project)["project"]})
+        return {name: bool(fits) for name, fits in found}
+
+
+def in_folders(
+    named: Named, project: str, roots: Collection[Path], known: Mapping[str, bool]
+) -> frozenset[str]:
+    """The sessions that have something in a folder of a project that fits a path or part of one. Each
     project has a folder in each of the roots. What is directly in a root belongs to none.
 
     They can be more than those that match. The database has one project for each session, and may
-    lack the session. It has the project's name, with "-" for "/", and only the last directory.
+    lack the session.
 
-    None are found for text such as "é", as Claude Code's names for folders have "-" for that too.
+    A project that isn't known to fit or not is told by its name, which has "-" for "/". Text such as
+    "é" fits none of those, as Claude Code's names have "-" for that too, and it would fit them all.
     """
-    part = as_name(parameters(project)["project"]).lower()
-    if is_too_little(part):  # it would fit every folder
-        return frozenset()
+    part = as_name(without_slash(project)).lower()
 
-    def fitting(paths: Iterable[Path]) -> tuple[Path, ...]:
-        return tuple(
-            path for path in paths if path.parent not in roots and part in path.parent.name.lower()
-        )
+    def fits(name: str) -> bool:
+        if name in known:
+            return known[name]
+        if is_too_little(part):
+            return False
+        if is_whole(project):
+            return f"{name.lower()}-".startswith(f"{part}-")
+        return part in name.lower()
 
-    return sessions(Named((), fitting(named.originals), fitting(named.copies), ()))
+    def belonging(paths: Iterable[Path]) -> tuple[Path, ...]:
+        return tuple(path for path in paths if path.parent not in roots and fits(path.parent.name))
+
+    return sessions(Named((), belonging(named.originals), belonging(named.copies), ()))
 
 
 def unharvested(named: Named, source: Path, archive: Path, path: Path) -> frozenset[str]:

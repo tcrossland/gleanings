@@ -168,3 +168,62 @@ class ChoosingTest(Sandbox):
 
     def test_summarise_needs_to_be_told_which_sessions(self) -> None:
         self.assertIn("give their ids, --project, --since or --until", self.refused("summarise"))
+
+
+class ProjectTest(Sandbox):
+    """Sessions of a project, near it, and with a name like its own."""
+
+    def test_commands_choose_the_same_projects(self) -> None:
+        elsewhere, never, tree, sibling, visitor, below = ids = tuple(
+            f"{n}0000000-0000-0000-0000-000000000000" for n in "123456"
+        )
+        for id_, project, *folders in (
+            (elsewhere, "-made-zoo", "/made/zoo", "/other/place"),
+            (never, "-made-zoo", "/nowhere"),
+            (tree, "-made-zoo--claude-worktrees-cats", "/made/zoo/.claude/worktrees/cats"),
+            (sibling, "-made-zoo2", "/made/zoo2"),
+            (visitor, "-made-shop", "/made/shop", "/made/zoo/docs"),
+            (below, "-made-zoo-docs", "/made/zoo/docs"),
+        ):
+            records = (
+                record("user", f"{id_}{number}", "Count the walruses", sessionId=id_, cwd=folder)
+                for number, folder in enumerate(folders)
+            )
+            self.transcript(*records, name=f"{project}/{id_}.jsonl")
+        self.harvest()
+        whole = {elsewhere, never, tree, visitor, below}
+        for text, expected in (
+            ("/made/zoo", whole),
+            ("/made/zoo/", whole),
+            ("/MADE/Zoo", whole),
+            ("/made", set(ids)),
+            ("/made/zoo2", {sibling}),
+            ("/made/shop", {visitor}),
+            ("/other/place", {elsewhere}),
+            ("/made/zoo/.claude/worktrees/cats", {tree}),
+            ("/made/zo", set()),
+            ("/zoo", set()),
+            ("made/zoo", set(ids)),
+            ("zoo", set(ids)),
+            ("ZOO/", set(ids)),
+            ("zoo2", {sibling}),
+            ("-made-zoo", {elsewhere, never, tree, sibling, below}),
+            ("made-shop", {visitor}),
+        ):
+            with self.subTest(text):
+                given = f"--project={text}"
+                _, listed, _ = self.run_command("ls", given)
+                self.assertEqual({one for one in ids if f"  {one[:8]}  " in listed}, expected)
+                _, found, _ = self.run_command("search", "walruses", given)
+                self.assertEqual({one for one in ids if one in found}, expected)
+                _, said, _ = self.run_command("summarise", given)
+                if expected:
+                    self.assertIn(f"text of {len(expected)} session(s)", said)
+                    _, chosen, err = self.run_command("rm", given)
+                    self.assertEqual({one for one in ids if f"    {one}\n" in chosen}, expected)
+                    self.assertFalse([one for one in ids if one in err])
+                else:
+                    self.assertEqual(said, "nothing done\n")
+                    self.assertIn("no session to delete", self.refused("rm", given))
+        _, listed, _ = self.run_command("ls", "--project", "/")
+        self.assertEqual(listed, self.run_command("ls")[1])

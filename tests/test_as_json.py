@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
-from gleanings.listing import as_name
+from gleanings.folders import as_name
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import OWN, SESSION, Sandbox, record
 

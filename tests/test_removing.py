@@ -794,6 +794,65 @@ class RemovingTest(Sandbox):
             self.files(), {name: state for name, state in before.items() if here not in name}
         )
 
+    def test_a_whole_path_takes_all_of_a_project_and_no_other(self) -> None:
+        self.running()
+        there, elsewhere, never, sibling, lookalike, new, other_new = (
+            f"{n}0000000-0000-0000-0000-000000000000" for n in "3456789"
+        )
+        for id_, project, *folders in (
+            (there, "-made-zoo", "/made/zoo"),
+            (elsewhere, "-made-zoo", "/made/zoo", "/elsewhere"),
+            (never, "-made-zoo", "/elsewhere"),
+            (sibling, "-made-zoo2", "/made/zoo2"),
+            (lookalike, "-made-zoo-2", "/made/zoo-2"),  # its name starts as one in the folder would
+        ):
+            records = (
+                record("user", f"{id_}{number}", "walrus", sessionId=id_, cwd=folder)
+                for number, folder in enumerate(folders)
+            )
+            self.transcript(*records, name=f"{project}/{id_}.jsonl")
+        self.harvest()
+        self.write(f"-made-zoo/{new}.jsonl", b"{}\n")
+        self.write(f"-made-zoo-2/{other_new}.jsonl", b"{}\n")
+        before, gone = self.files(), (there, elsewhere, never)
+        code, _, err = self.rm("--project", "/made/zoo", "--yes")
+        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [new])
+        self.assertEqual(code, 1)
+        kept = {name: at for name, at in before.items() if not any(map(name.count, gone))}
+        self.assertEqual(self.files(), kept)
+        for path in ("/made/zo", "/zoo"):
+            self.assertIn("no session to delete", self.refused("rm", "--project", path))
+
+    def test_folders_of_projects_that_are_not_known_are_told_by_name(self) -> None:
+        self.running()
+        ids = [f"{n}0000000-0000-0000-0000-000000000000" for n in "3456"]
+        folders = ("-made-zoo", "-made-zoo-docs", "-made-zoo2", "-tmp--made-zoo")
+        for id_, folder in zip(ids, folders, strict=True):
+            self.write(f"{folder}/{id_}.jsonl", b"{}\n")
+        for part, expected in (("/made/zoo", ids[:2]), ("/made/zoo/", ids[:2]), ("made/zoo", ids)):
+            with self.subTest(part):
+                said = self.refused("rm", "--project", part)
+                self.assertEqual(re.findall(r"[0-9a-f-]{36}", said), expected)
+
+    def test_two_folders_with_one_name_are_told_apart(self) -> None:
+        self.running()
+        one, other, unknown = (f"{n}0000000-0000-0000-0000-000000000000" for n in "345")
+        for id_, folder in ((one, "/made/my.zoo"), (other, "/made/my-zoo"), (unknown, "/other")):
+            said = record("user", id_, "walrus", sessionId=id_, cwd=folder)
+            self.transcript(said, name=f"-made-my-zoo/{id_}.jsonl")
+        self.harvest()
+        code, out, err = self.rm("--project", "/made/my.zoo")
+        self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [one])
+        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [other, unknown])
+        self.assertEqual(code, 1)
+
+    def test_a_database_without_folders_deletes_nothing(self) -> None:
+        before = self.files()
+        with mock.patch.object(database, "SCHEMA_VERSION", database.SCHEMA_VERSION + 1):
+            said = self.refused("rm", "--project", "project", "--yes")
+        self.assertIn("another version of gleanings made the database: run harvest", said)
+        self.assertEqual(self.files(), before)
+
     def test_a_transcript_that_harvest_could_not_load_is_not_called_empty(self) -> None:
         self.zoo()
         unreadable, under_another = (OWN.replace("1", n) for n in "56")
@@ -1091,6 +1150,10 @@ class RemovingTest(Sandbox):
             at = f"2026-01-{day}T00:00:00Z"
             said = record("user", f"at-{id_}", "hi", sessionId=id_, cwd=folder, timestamp=at)
             self.transcript(said, name=f"-made-zoo/{id_}.jsonl")
+            if id_ != found:  # it went on in another project, which the database gives it
+                at = f"2026-01-{day}T00:00:01Z"
+                said = record("user", f"on-{id_}", "hi", sessionId=id_, cwd=folder, timestamp=at)
+                self.transcript(said, name=f"-elsewhere/{id_}.jsonl")
         self.harvest()
         days = ("--since", "2026-01-02", "--until", "2026-01-02")
         code, out, err = self.rm("--project", "/made/zoo", *days)
