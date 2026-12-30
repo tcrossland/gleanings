@@ -1,5 +1,5 @@
-"""Sessions as JSON, for scripts: text as the database has it, with nothing styled or shortened. Only
-the extract that search gives is cut and made printable, as it is without --json.
+"""Sessions as JSON, for scripts: text as it was stored, with nothing styled or shortened. Only the
+extract that search gives is cut and made printable, as it is without --json.
 
 Python escapes control characters and everything outside ASCII, so a title can't send codes to a
 terminal from here either.
