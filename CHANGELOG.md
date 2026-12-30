@@ -22,7 +22,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 ### Fixed
 
 - `--project` with a path finds a project's sessions that ended in another directory, in `ls`, `search`, `summarise` and `rm`.
-- A value named `privateKey`, as in some JSON key files, is masked. The next `harvest` builds the database again to apply it.
+- A value named `privateKey`, as in some JSON key files, is masked. So is the whole of a named value that has `/` written as `\/`. The next `harvest` builds the database again to apply it.
 
 ## [0.3.0] - 2026-12-30
 

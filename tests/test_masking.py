@@ -30,6 +30,17 @@ class MaskingTest(unittest.TestCase):
             with self.subTest(end):
                 self.assertEqual(mask(end.join([start, *lines])), "[masked]")
 
+    def test_named_value_with_escaped_slashes_is_masked_to_its_end(self) -> None:
+        for name in ("privateKey", "client_secret"):
+            for start in ("Zx9", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"):  # a slash early, and late
+                for slash in ("/", "\\/", "\\\\\\/"):
+                    with self.subTest(name=name, start=start, slash=slash):
+                        value = slash.join([start, *["Zx9"] * 20]) + "=="
+                        self.assertEqual(
+                            mask(f'{{"{name}":"{value}","id":"kept"}}'),
+                            f'{{"{name}":"[masked]","id":"kept"}}',
+                        )
+
     def test_password_in_a_url_does_not_hide_what_follows_the_url(self) -> None:
         self.assertEqual(
             mask('{"db":"postgres://u:p@s\'w@host","email":"someone@example.com"}'),
@@ -46,6 +57,8 @@ class MaskingTest(unittest.TestCase):
                 "eyJ-",
                 "eyJa.",
                 "://a:",
+                "token\\",
+                "token=\\/",
                 begin,
                 begin + "a: b\n",
                 begin + "a:",
@@ -55,6 +68,7 @@ class MaskingTest(unittest.TestCase):
             begin + line * 5_000 + "end."
             for line in ("a: ", "a: \\n", "level: info: x\n", "x\r\n", " ", "\\n", "Q7Q7 ")
         ]
+        texts += [start + "\\" * 240_000 for start in ("token", "token=", "token=a1/")]
         for text in texts:
             with self.subTest(text[:50]):
                 started = time.process_time()  # not counting time that other programs take
