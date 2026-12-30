@@ -286,10 +286,13 @@ use `--yes`. It needs a letter or a digit, so `.` doesn't stand for the folder y
 
 - Those that `ls` doesn't list for that text. A whole path finds only the sessions that were last in that directory or
   below it, so a session that ended elsewhere is one of these. The last part of the path finds more.
-- Those that aren't in the database. Run `harvest` first. Any that are still named hold no messages, only leftovers such
-  as saved tool output.
+- Those that aren't in the database. Run `harvest` first. Any that are still named may be only leftovers, such as saved
+  tool output. But they may have a transcript that `harvest` couldn't read, or whose messages it put under another
+  session, so look at their files first.
 
 To delete those as well, give their ids.
+
+If the text has no letter from A to Z and no digit, as with `é`, `rm` can't tell which folders fit, and names none.
 
 To choose in any other way, pass on the ids that `ls` prints. With `-i`, `xargs` needs `-o`, or there is nobody to ask:
 

@@ -437,7 +437,9 @@ class RemovingTest(Sandbox):
         self.write(f"{direct}.jsonl", b"{}\n")  # in no project's folder
         said = (
             f"left out, as the database doesn't have them: {new}, {only_copied}. Run harvest first. "
-            "Any still named after that hold no messages: to delete them, give their ids\n"
+            "Any still named after that may be only leftovers, or may have a transcript that harvest "
+            "couldn't read or put under another session, so look at their files before you delete "
+            "them by id\n"
         )
         code, out, err = self.rm("--project", "Zoo")
         self.assertEqual((code, err), (1, said))
@@ -499,6 +501,33 @@ class RemovingTest(Sandbox):
         self.assertEqual(
             self.files(), {name: state for name, state in before.items() if here not in name}
         )
+
+    def test_a_transcript_that_harvest_could_not_load_is_not_called_empty(self) -> None:
+        self.zoo()
+        unreadable, under_another = (OWN.replace("1", n) for n in "56")
+        said = record("user", "other", "walrus", sessionId=OWN)
+        self.transcript(said, name=f"-made-Zoo/{under_another}.jsonl")
+        self.session(unreadable, "-made-Zoo")
+        self.harvest()
+        self.copy(f"-made-Zoo/{unreadable}.jsonl").write_bytes(b"damaged")
+        self.copy(f"-made-Zoo/{unreadable}/subagents/agent-a.jsonl").unlink()
+        for path in list((self.source / "-made-Zoo").glob(f"{unreadable}*")):
+            path.rename(self.root / path.name)
+        (self.home / "gleanings.db").unlink()
+        self.assertEqual(self.run_command("harvest")[0], 1)
+        err = self.rm("--project", "zoo")[2]
+        self.assertIn(f"doesn't have them: {unreadable}, {under_another}. ", err)
+        self.assertIn("couldn't read or put under another session, so look at their files", err)
+
+    def test_text_that_fits_every_folder_once_it_is_a_name_accuses_none(self) -> None:
+        self.running()
+        here = OWN.replace("1", "3")
+        said = record("user", "here", "walrus", sessionId=here, cwd="/made/é")
+        self.transcript(said, name=f"-made--/{here}.jsonl")
+        self.harvest()
+        code, out, err = self.rm("--project", "é")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [here])
 
     def test_nothing_deleted_still_fails_if_any_was_left_out(self) -> None:
         self.zoo()

@@ -79,7 +79,8 @@ NOT_LISTED = (
 )
 NOT_LOADED = (
     "left out, as the database doesn't have them: {}. Run harvest first. Any still named after that "
-    "hold no messages: to delete them, give their ids"
+    "may be only leftovers, or may have a transcript that harvest couldn't read or put under another "
+    "session, so look at their files before you delete them by id"
 )
 UNREAD_DATABASE = "not known, as the database can't be read."
 

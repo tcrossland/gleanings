@@ -191,8 +191,12 @@ def in_folders(named: Named, project: str, roots: Collection[Path]) -> frozenset
 
     They can be more than those that match. The database has one project for each session, and may
     lack the session. It has the project's name, with "-" for "/", and only the last directory.
+
+    None are found for text such as "é", as Claude Code's names for folders have "-" for that too.
     """
     part = as_name(parameters(project)["project"]).lower()
+    if is_too_little(part):  # it would fit every folder
+        return frozenset()
 
     def fitting(paths: Iterable[Path]) -> tuple[Path, ...]:
         return tuple(
