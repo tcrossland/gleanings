@@ -4,6 +4,10 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+### Changed
+
+- `ls` prints its last line, the number of summaries, to stderr, and "nothing found" too. So another command can read the list of sessions. `ls -l` and `ls -ll` are as before.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

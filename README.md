@@ -180,7 +180,7 @@ they ended:
 Each line has the day the session ended, the start of its id, the size of its transcript, the last part of its project's
 folder, and its summary's headline. Without a headline, it has the session's title in Claude Code. Sessions without a
 summary are marked, and so is any summary that is out of date. The short id is enough for `show`. In a terminal, long
-lines are cut to fit.
+lines are cut to fit. The last line, with the number of summaries, goes to stderr, so a pipe gets only the sessions.
 
 The size is that of the original transcript when it was last harvested, not of the compressed copy. Subagents and saved
 tool output aren't counted. A `?`, or `unknown` in the longer formats and `show`, means that the archive has no

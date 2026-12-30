@@ -65,7 +65,11 @@ class ListingTest(Sandbox):
 
     def listed(self, *arguments: str) -> str:
         code, out, err = self.run_command("ls", *arguments)
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(code, 0)
+        if any(one.startswith("-l") for one in arguments) or "--long" in arguments:
+            self.assertEqual(err, "")
+        else:
+            self.assertRegex(err, r"\A\n\d+ summar(y|ies)\. [^\n]+\n\Z")
         return out
 
     def test_listing(self) -> None:
@@ -211,13 +215,26 @@ class ListingTest(Sandbox):
 2026-01-03  10000000  2.3 kB  zoo                       (out of date) Title 1
 2026-01-04  40000000  2.3 kB  zoo                       (no summary) Title 4
 2026-01-05  50000000   500 B  up                        (no summary) (no title)
-
-3 summaries. 1 matching session has none. 1 matching session had nothing to summarise.
 """,
+        )
+        self.assertEqual(
+            self.run_command("ls")[2],
+            "\n3 summaries. 1 matching session has none. "
+            "1 matching session had nothing to summarise.\n",
         )
         one = self.listed("--project", "zoo", "--until", "2026-01-01")
         self.assertEqual(one.splitlines()[0], "2026-01-01  30000000  2.3 kB  zoo  Count them all")
-        self.assertEqual(self.listed("--since", "2026-01-05").count("\n"), 3)
+        self.assertEqual(self.listed("--since", "2026-01-05").count("\n"), 1)
+
+    def test_short_prints_only_sessions_for_other_commands_to_read(self) -> None:
+        self.both(FIRST, "2026-01-01")
+        self.session(SECOND, "2026-01-02", "/made/shop")
+        self.harvest()
+        ids = [line.split()[1] for line in self.listed().split("\n")[:-1]]
+        self.assertEqual(ids, [FIRST[:8], SECOND[:8]])
+        self.assertEqual(
+            self.run_command("ls", "--project", "aquarium"), (1, "", "nothing found\n")
+        )
 
     def test_short_cuts_lines_to_a_terminal_and_not_otherwise(self) -> None:
         self.summary(FIRST, self.session(FIRST, "2026-01-01"), headline="Count " * 40)
@@ -283,7 +300,7 @@ class ListingTest(Sandbox):
         )
         self.harvest()
         damaged.write_bytes(b"not a copy")
-        sizes = {line[12:16]: line[22:28] for line in self.listed().splitlines()[:-2]}
+        sizes = {line[12:16]: line[22:28] for line in self.listed().splitlines()}
         unknown = "     ?"
         self.assertEqual(
             sizes, {"3000": unknown, "2000": unknown, "1000": "2.3 kB", "4000": unknown}
@@ -331,7 +348,7 @@ class ListingTest(Sandbox):
             (("ls", "-lll"), 2),
         ):
             with self.subTest(arguments):
-                self.assertEqual(self.run_command(*arguments), (0, formats[expected], ""))
+                self.assertEqual(self.run_command(*arguments)[:2], (0, formats[expected]))
 
     def test_options_of_0_1_0_are_refused(self) -> None:
         for option in ("--short", "--full"):
@@ -343,9 +360,12 @@ class ListingTest(Sandbox):
         self.session(FIRST, "2026-01-01")
         self.harvest()
         self.assertEqual(
-            self.listed(),
-            "2026-01-01  30000000  2.3 kB  zoo  (no summary) Title 3\n\n"
-            "0 summaries. 1 matching session has none.\n",
+            self.run_command("ls"),
+            (
+                0,
+                "2026-01-01  30000000  2.3 kB  zoo  (no summary) Title 3\n",
+                "\n0 summaries. 1 matching session has none.\n",
+            ),
         )
 
     def test_nothing_to_list(self) -> None:
@@ -378,7 +398,7 @@ class ListingTest(Sandbox):
                 self.assertEqual(code, 1)
                 self.assertIn(SECOND, err)
                 self.assertIn("Title 3", out)
-                self.assertIn("1 matching session has none", out)
+                self.assertIn("1 matching session has none", out if arguments else err)
                 self.listed(*arguments, "--project", "zoo")  # which reports nothing
 
     def test_long_text_is_wrapped_and_names_stay_whole(self) -> None:
@@ -437,10 +457,10 @@ class ListingTest(Sandbox):
             with self.subTest(arguments):
                 code, out, err = self.run_command("ls", *arguments)
                 self.assertEqual(code, 1)
-                self.assertEqual(
-                    err, "summaries not loaded: archive/-made-shop: Permission denied\n"
-                )
-                self.assertIn("1 matching session has none.", out)
+                unread = "summaries not loaded: archive/-made-shop: Permission denied\n"
+                totals = "1 summary. 1 matching session has none.\n"
+                self.assertEqual(err, unread if arguments else f"{unread}\n{totals}")
+                self.assertEqual(out.endswith(totals), bool(arguments))
                 # which reports nothing, as none is missing there
                 self.listed(*arguments, "--project", "zoo")
         self.assertIn("summaries not loaded", self.run_command("summarise", SECOND)[2])
@@ -453,9 +473,9 @@ class ListingTest(Sandbox):
         for arguments in ((), ("-l",)):
             with self.subTest(arguments):
                 code, _, err = self.run_command("ls", *arguments)
-                self.assertEqual(
-                    (code, err), (1, "summaries not loaded: archive: Permission denied\n")
-                )
+                unread = "summaries not loaded: archive: Permission denied\n"
+                totals = "" if arguments else "\n0 summaries. 1 matching session has none.\n"
+                self.assertEqual((code, err), (1, f"{unread}{totals}"))
 
     def test_summary_of_a_session_not_in_the_database_is_counted(self) -> None:
         project = self.both(FIRST, "2026-01-01").parent.name
@@ -469,12 +489,9 @@ class ListingTest(Sandbox):
         (self.source / SESSION).unlink()
         self.summary(FIRST, "-made-zoo")
         self.run_command("harvest")
-        for arguments in ((), ("-l",)):
-            with self.subTest(arguments):
-                self.assertEqual(
-                    self.run_command("ls", *arguments),
-                    (1, "0 summaries. 1 more is for sessions not in the database.\n", ""),
-                )
+        said = "0 summaries. 1 more is for sessions not in the database.\n"
+        self.assertEqual(self.run_command("ls"), (1, "", said))
+        self.assertEqual(self.run_command("ls", "-l"), (1, said, ""))
 
     def test_anything_unread_is_reported_when_all_is_asked_for(self) -> None:
         project = self.both(FIRST, "2026-01-01").parent.name

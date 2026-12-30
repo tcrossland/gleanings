@@ -154,7 +154,7 @@ class JsonTest(Sandbox):
         path.write_text("{}")
         _, _, err = self.run_command("ls")
         self.assertIn("summary not loaded", err)
-        found = self.printed("ls", code=1, err=err)
+        found = self.printed("ls", code=1, err=err.partition("\n\n")[0] + "\n")
         self.assertEqual([one["no_summary"] for one in found], ["unreadable", "missing"])
         self.assertEqual([one["summary"] for one in found], [None, None])
 
@@ -164,7 +164,7 @@ class JsonTest(Sandbox):
         folder.chmod(0)
         self.addCleanup(folder.chmod, 0o700)
         _, _, err = self.run_command("ls")
-        found = self.printed("ls", code=1, err=err)
+        found = self.printed("ls", code=1, err=err.partition("\n\n")[0] + "\n")
         self.assertEqual([one["no_summary"] for one in found], ["unreadable", "unreadable"])
 
     def session(self, digit: str, time: str, **others: object) -> str:
@@ -183,7 +183,7 @@ class JsonTest(Sandbox):
         self.session("9", "2025-12-01T00:00:00Z")
         self.summary()  # of a session that ended after those and before the last
         found = self.printed("ls")
-        lines = [line for line in self.run_command("ls")[1].splitlines() if line[:2] == "20"]
+        lines = self.run_command("ls")[1].splitlines()
         self.assertEqual(len(found), 5)
         for one, line in zip(found, lines, strict=True):
             self.assertTrue(one["id"].startswith(line.split()[1]), (one["id"], line))
@@ -207,7 +207,7 @@ class JsonTest(Sandbox):
         self.summary()
         with closing(sqlite3.connect(self.home / "gleanings.db")) as database, database:
             database.execute("DELETE FROM sessions")
-        self.assertIn("1 more is for sessions not in the database", self.run_command("ls")[1])
+        self.assertIn("1 more is for sessions not in the database", self.run_command("ls")[2])
         said = "1 summary is for sessions not in the database\n"
         self.assertEqual(self.printed("ls", code=1, err=said), [])
 

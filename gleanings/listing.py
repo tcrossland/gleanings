@@ -308,8 +308,7 @@ def describe_briefly(listing: Listing, width: int | None) -> str:
         f"{line.size:>{longest}}  {line.project}{' ' * (widest - columns(line.project))}  {line.name}"
         for line in lines
     ]
-    fitted = "\n".join(cut(line, width) if width else line for line in printed)
-    return "\n\n".join(filter(None, (fitted, totals(listing))))
+    return "\n".join(cut(line, width) if width else line for line in printed)
 
 
 def describe_all(listing: Listing, full: bool, width: int, style: Style) -> str:

@@ -122,7 +122,9 @@ class HighlightingTest(Sandbox):
                     check=False,
                     capture_output=True,
                 )
-                self.assertEqual((ran.returncode, ran.stderr), (0, b""))
+                totals = b"\n1 summary. Every matching session has one.\n"
+                expected = totals if command == ("ls",) else b""
+                self.assertEqual((ran.returncode, ran.stderr), (0, expected))
 
     def test_nothing_else_differs(self) -> None:
         for command in self.commands():

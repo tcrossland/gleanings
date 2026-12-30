@@ -30,7 +30,14 @@ from pathlib import Path
 import gleanings
 from gleanings import archive, as_json, claude, database, digest, removing
 from gleanings.ids import FEWEST, fitting, starting
-from gleanings.listing import Listing, counted, describe_all, describe_briefly, list_summaries
+from gleanings.listing import (
+    Listing,
+    counted,
+    describe_all,
+    describe_briefly,
+    list_summaries,
+    totals,
+)
 from gleanings.outcome import Outcome, Style, dollars, shorten, style_for, styled, visible
 from gleanings.search import Result, names, one_line, search
 from gleanings.selection import as_day
@@ -448,12 +455,15 @@ def run_list(options: argparse.Namespace) -> int:
         listed = listing.projects or listing.missing or listing.empty
         return 0 if listed and not listing.unread else 1
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
-        print("nothing found")
+        print("nothing found", file=sys.stdout if options.long else sys.stderr)
         return 1
     if not options.long:
-        # A terminal's own width, and none when the output goes elsewhere, unless COLUMNS is set.
-        print_long(describe_briefly(listing, shutil.get_terminal_size((0, 0)).columns or None))
         listed = listing.projects or listing.missing or listing.empty
+        if listed:
+            # A terminal's own width, and none when the output goes elsewhere, unless COLUMNS is set.
+            print_long(describe_briefly(listing, shutil.get_terminal_size((0, 0)).columns or None))
+        # Only sessions go to stdout, so that another command can read them.
+        print(f"{'\n' if listed else ''}{totals(listing)}", file=sys.stderr)
     else:
         print_long(describe_all(listing, options.long > 1, width(), own_style()))
         listed = listing.projects
