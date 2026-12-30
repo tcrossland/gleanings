@@ -40,8 +40,8 @@ found AS (
     SELECT p.session, p.id, sum(words.score) AS score
     FROM words JOIN passages p ON p.id = words.id GROUP BY p.id
 )
-SELECT s.id, s.ended, s.title, y.headline, y.out_of_date, s.directory, found.id,
-    min(found.score) AS best
+SELECT s.id, s.project, ifnull(s.directory, ''), ifnull(s.started, ''), s.ended, ifnull(s.title, ''),
+    ifnull(y.headline, ''), y.out_of_date, found.id, min(found.score) AS best
 FROM found JOIN sessions s ON s.id = found.session LEFT JOIN summaries y ON y.session = s.id
 WHERE {CHOSEN}
 GROUP BY s.id ORDER BY best, s.id LIMIT :page
@@ -62,11 +62,13 @@ class Part(NamedTuple):
 
 class Result(NamedTuple):
     session: str
-    day: str  # when it ended
+    project: str  # Claude Code's name for it
+    directory: str  # the one it was last in
+    started: str
+    ended: str
     title: str
     headline: str  # empty if it has none
-    out_of_date: bool  # the session has gone on since the headline was written
-    directory: str
+    out_of_date: bool | None  # the session has gone on since its summary; None if it has none
     extract: tuple[Part, ...]
 
 
@@ -175,20 +177,11 @@ def search(
     given = {"wanted": json.dumps([match._asdict() for match in wanted]), "page": PAGE}
     found = database.execute(FIND, given | parameters(project, since, until)).fetchall()
     results = []
-    for session, ended, title, headline, out_of_date, directory, passage, _ in found:
+    for *details, out_of_date, passage, _ in found:
         (extract,) = database.execute(
             QUOTE,
             {"query": query, "passage": passage, "length": EXTRACT, "start": START, "end": END},
         ).fetchone()
-        results.append(
-            Result(
-                session,
-                ended[:10],
-                one_line(title),
-                one_line(headline),
-                bool(headline and out_of_date),
-                one_line(directory),
-                as_parts(extract or ""),
-            )
-        )
+        late = None if out_of_date is None else bool(out_of_date)
+        results.append(Result(*details, late, as_parts(extract or "")))
     return results

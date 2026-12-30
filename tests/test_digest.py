@@ -35,7 +35,7 @@ def summary(session: str, *undone: str, headline: str = "Count the walruses") ->
 
 def entry(session: str, *undone: str, day: int = 1, out_of_date: bool = False) -> Entry:
     ended = f"2026-01-{day:02}T09:30:00.000Z"
-    return Entry(session, ended, "a title", summary(session, *undone), out_of_date, 1)
+    return Entry(session, ended, "a title", summary(session, *undone), out_of_date, 1, "", "")
 
 
 LISTING = Listing(
@@ -234,7 +234,7 @@ class TemporaryTest(unittest.TestCase):
 
     def test_every_session_there_is_left_out_and_counted(self) -> None:
         trial = Project("/tmp/trial", (entry(OWN), entry(OWN)))
-        bare = [Bare(OWN, "", "", folder, None) for folder in ("/tmp/trial", "/made/zoo")]
+        bare = [Bare(OWN, "", "", folder, None, "", "") for folder in ("/tmp/trial", "/made/zoo")]
         listing = LISTING._replace(
             projects=(trial, *LISTING.projects), missing=tuple(bare), empty=tuple(bare)
         )
@@ -244,7 +244,7 @@ class TemporaryTest(unittest.TestCase):
 
     def test_what_could_not_be_read_counts_only_for_sessions_that_are_kept(self) -> None:
         trial, zoo = (
-            Bare(id_, "", "", folder, None)
+            Bare(id_, "", "", folder, None, "", "")
             for id_, folder in ((OWN, "/tmp/trial"), (ZOO, "/made/zoo"))
         )
         unread = (Unread(OWN, "one"), Unread(ZOO, "two"), Unread(None, "a folder"))

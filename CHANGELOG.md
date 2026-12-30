@@ -10,6 +10,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - `summarise --digest` writes one account of a period from its summaries: what may still be open, and what was done in each project.
 - `summarise --model` also takes `claude-opus-4-8`.
 - `ls` and `show` give the size of each session's transcript.
+- `ls --json` and `search --json` print an array for scripts, with an object for each session.
 
 ## [0.2.0] - 2026-12-29
 

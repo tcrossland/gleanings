@@ -75,8 +75,8 @@ gleanings search walrus census --project zoo --since 2026-01-01
 ```
 
 This lists up to ten sessions, best match first, with the day each ended, its title, directory, a matching extract and
-its id. A session whose summary has a headline (see below) is listed by that, with its title underneath, and
-marked if the session has gone on since.
+its id. A session whose summary has a headline (see below) is listed by that, with its title underneath, and marked if
+the session has gone on since. With `--json` it prints them [for scripts](#output-for-scripts).
 
 The search looks for any of the words, in most forms (`delete` also finds `deleted`), and rarer words count for more. A
 whole question works too. It can only find words that were used, so if a search fails, try another name for the thing.
@@ -209,6 +209,34 @@ are. The session's title in Claude Code is given too, if it differs from the hea
 `--project`, `--since` and `--until` work as they do in `search`, and without them every session is listed. Sessions run
 in a Git worktree under `.claude/worktrees` are listed with the project it belongs to. `gleanings list` is another name
 for `gleanings ls`. Neither sends anything.
+
+### Output for scripts
+
+`ls` and `search` take `--json`, and then print one JSON array with an object for each session. For example, with
+[jq](https://jqlang.org), this gives the ids of the week's sessions that have no summary:
+
+```bash
+gleanings ls --since 7d --json | jq -r '.[] | select(.summary == null) | .id'
+```
+
+Each object has these fields. Any that isn't known, or that the session doesn't have, is `null`:
+
+| Field | What it holds |
+|---|---|
+| `id` | the whole id |
+| `project` | the project's folder, or Claude Code's name for it, such as `-Users-me-src-zoo`, if the folder can't be told |
+| `directory` | the directory that the session was last in |
+| `title` | its title in Claude Code |
+| `headline` | its summary's headline |
+| `started`, `ended` | when, in UTC, such as `2026-01-14T09:30:00.000Z` |
+| `size` | the size of its transcript, in bytes |
+| `out_of_date` | `true` if the session has gone on since its summary, `false` if not, and `null` without a summary |
+| `summary` | in `ls` only: an object with `created`, `model`, `goal`, `outcome`, `decisions` and `undone`, the last two as arrays |
+| `extract` | in `search` only: the matching extract, on one line |
+
+The order is the same as without `--json`. Texts are whole and as they were, control characters included, except the
+extract. Problems still go to stderr, and the exit code is the same. If nothing is found, the array is empty and the
+exit code is 1. `ls --json` can't be used with `-l`, as it already gives everything.
 
 ## Show a session
 

@@ -6,7 +6,8 @@ check     compare every transcript with its copy, byte by byte
 search    find sessions by the words in their prompts, replies, commands and summaries
 summarise write a summary of a session with a Claude model, which costs money; with --digest, one
           account of many sessions from their summaries
-ls        list sessions, one line for each, or their summaries by project (list is the same)
+ls        list sessions, one line for each, or their summaries by project (list is the same); like
+          search, it can print JSON for scripts
 show      print one session in full, and the command that resumes it
 rm        delete sessions for good, here and in Claude Code's own folder; without -i or --yes, only
           list what would go
@@ -27,7 +28,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import gleanings
-from gleanings import archive, claude, database, digest, removing
+from gleanings import archive, as_json, claude, database, digest, removing
 from gleanings.ids import FEWEST, fitting, starting
 from gleanings.listing import Listing, counted, describe_all, describe_briefly, list_summaries
 from gleanings.outcome import Outcome, Style, dollars, shorten, style_for, styled, visible
@@ -60,6 +61,7 @@ SUMMARISING = ".summarising"  # a lock that summarise shares with itself, and rm
 HOME = "~/.local/share/gleanings"
 NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 NAMED = 5  # sessions, when an id fits several
+AS_JSON = "print a JSON array for scripts, with an object for each session and nothing cut"
 UNREAD_DATABASE = "not known, as the database can't be read."
 
 
@@ -153,12 +155,14 @@ def chosen(options: argparse.Namespace) -> tuple[str, date, date]:
 
 def describe(result: Result, style: Style) -> str:
     name, *below = names(result.title, result.headline)
-    stale = "Headline out of date: the session has gone on since." if result.out_of_date else ""
+    late = one_line(result.headline) and result.out_of_date
+    stale = "Headline out of date: the session has gone on since." if late else ""
     extract = "".join(
         styled(style.match if part.matched else "", part.text) for part in result.extract
     )
-    lines = (*below, stale, shorten(result.directory), extract, visible(result.session))
-    heading = styled(style.heading, f"{result.day}  {name}")
+    directory = shorten(one_line(result.directory))
+    lines = (*below, stale, directory, extract, visible(result.session))
+    heading = styled(style.heading, f"{result.ended[:10]}  {name}")
     return "\n    ".join((heading, *filter(None, lines)))
 
 
@@ -177,6 +181,10 @@ def run_search(options: argparse.Namespace) -> int:
     try:
         with closing(database.open_to_read(options.home / "gleanings.db")) as opened:
             results = search(opened, " ".join(options.words), *filters)
+            if options.json:
+                copies = (options.home / "archive").resolve()
+                print_long(as_json.describe_results(opened, copies, results))
+                return 0 if results else 1
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(str(error)) from error
     style = own_style()
@@ -432,6 +440,10 @@ def run_list(options: argparse.Namespace) -> int:
     listing = read_listing(options.home, chosen(options))
     for one in listing.unread:
         print(visible(one.line), file=sys.stderr)
+    if options.json:
+        print_long(as_json.describe_listing(listing))
+        listed = listing.projects or listing.missing or listing.empty
+        return 0 if listed and not listing.unread else 1
     if not (listing.projects or listing.missing or listing.empty or listing.strays):
         print("nothing found")
         return 1
@@ -685,6 +697,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     checker = add("check", run_check, "compare every transcript with its copy")
     finder = add("search", run_search, "find sessions by the words in them")
     finder.add_argument("words", nargs="+", help="any of these; rarer words count for more")
+    finder.add_argument("--json", action="store_true", help=AS_JSON)
     writer = add(
         "summarise",
         run_summarise,
@@ -712,7 +725,8 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         "they have: what may still be open, and what was done in each project",
     )
     lister = add("ls", run_list, "list sessions, one line for each", "list")
-    lister.add_argument(
+    form = lister.add_mutually_exclusive_group()
+    form.add_argument(
         "-l",
         "--long",
         action="count",
@@ -720,6 +734,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         help="print summaries instead, by project, and only count the sessions without one; "
         "-ll gives each summary in full",
     )
+    form.add_argument("--json", action="store_true", help=AS_JSON)
     shower = add("show", run_show, "print one session in full, and the command that resumes it")
     shower.add_argument("session", help="its id, or the start of it")
     remover = add(

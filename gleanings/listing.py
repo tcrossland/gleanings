@@ -27,7 +27,8 @@ from gleanings.summaries import (
 )
 
 SESSIONS = f"""
-SELECT s.id, s.project, ifnull(s.directory, ''), s.ended, ifnull(s.title, '') FROM sessions s
+SELECT s.id, s.project, ifnull(s.directory, ''), ifnull(s.started, ''), s.ended, ifnull(s.title, '')
+FROM sessions s
 WHERE {CHOSEN} ORDER BY s.ended, s.id
 """
 
@@ -43,6 +44,8 @@ class Entry(NamedTuple):
     summary: Summary
     out_of_date: bool  # the session has gone on since
     size: int | None  # as find_size gives it
+    started: str
+    directory: str  # the one it was last in
 
 
 class Project(NamedTuple):
@@ -58,6 +61,8 @@ class Bare(NamedTuple):
     title: str
     project: str  # as in Project
     size: int | None  # as find_size gives it
+    started: str
+    directory: str  # as in Entry
 
 
 class Line(NamedTuple):
@@ -141,17 +146,20 @@ def list_summaries(
     missing, empty = [], []
     folders = find_folders(database)
     chosen = parameters(project, since, until)
-    for id_, name, directory, ended, title in database.execute(SESSIONS, chosen).fetchall():
+    rows = database.execute(SESSIONS, chosen).fetchall()
+    for id_, name, directory, started, ended, title in rows:
         text = conversation(database, id_)
         key, _ = home_project(name, directory)
         size = find_size(archive, name, id_)
         if id_ in summaries:
             summary = summaries[id_]
             out_of_date = summary.source != fingerprint(text)
-            entries.setdefault(key, []).append(Entry(id_, ended, title, summary, out_of_date, size))
+            entries.setdefault(key, []).append(
+                Entry(id_, ended, title, summary, out_of_date, size, started, directory)
+            )
         else:
             (missing if text else empty).append(
-                Bare(id_, ended, title, folders.get(key, key), size)
+                Bare(id_, ended, title, folders.get(key, key), size, started, directory)
             )
     projects = [Project(folders.get(key, key), tuple(listed)) for key, listed in entries.items()]
     projects.sort(key=lambda one: one.entries[-1].ended)
