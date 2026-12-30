@@ -33,6 +33,12 @@ each still applies before citing it.
   output with the code before the change, on text that holds the marks; the test there compares with
   text that has had them removed.
 
+- **Two groups joined again** (2026-12-30, `--json`, range 7080679..c35fda5). `as_json.describe_listing`
+  joins summarised, missing and empty sessions and sorts them, but dropping the empty ones or the sort
+  failed no test, as the made-up sessions were in order already. Nor did losing the worktree's project in
+  `describe_results`. Also check that a null for "unread" can be told from one for "none", and that
+  "as they were" allows for masking.
+
 **Why:** the project's own test command is run by hand in a terminal, where these show up.
 
 **How to apply:** run changed test modules under a pseudo-terminal (`pty.fork`, with TIOCSWINSZ set and
