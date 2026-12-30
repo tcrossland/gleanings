@@ -22,17 +22,6 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
 - **Which Claude Code is asked.** `claude.own_folder` has to be the folder deleted from.
 - **Lists of what stays.** Compare them with Claude Code's documentation, under "Application data".
 
-- **Choosing by project** (2026-12-30, 4d14761..66a2c35, fixed in the commit after). `removing.unloaded` compared a
-  matching folder with every id in the database, not with those that matched, so a session left out was silent. The
-  common case isn't a moved session: a whole path such as `$PWD` matches only `directory`, never the dashed
-  `project`, so a session last in another directory is missed. The same function told people to run `harvest` for
-  leftovers that harvest never puts in the database (only a `.desktop-released.json`, or only tool output). Count
-  each kind on the real database, read-only and numbers only. `fits_all` let `.` and `-` through.
-  The re-run (66a2c35..f60f9d7) found the new advice, "still named after that hold no messages", false: a copy that
-  can't be read, a transcript whose records all bear another session's id, and records in an unfamiliar form are
-  missing from `sessions` too. "Not in the database" never proves
-  "empty". Also, `as_name` turns "é" into "-", which fits every folder, so `is_too_little` has to test that form.
-
 - **An answer for many hides what a question shows** (2026-12-30, 31e1df3..3cf06af). `a` in `rm -i` skips questions
   that name the sessions keeping shared text. Fixed in aed43af for sessions outside the project: `some` in
   `removing.questions` names them in the heading. Since bb915ad `kept` in
@@ -56,4 +45,4 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
 After each run look for the id and the text in every file, not only through `search`. Never run the real
 `claude` with `CLAUDE_CONFIG_DIR` set to a folder that matters: even `claude agents --json` writes a
 `.claude.json` there, and did so in the real `~/.claude` during this review. See also
-[[silent-omissions-and-path-guards]] and [[summarise-files-and-spending]].
+[[choosing-by-project]], [[silent-omissions-and-path-guards]] and [[summarise-files-and-spending]].

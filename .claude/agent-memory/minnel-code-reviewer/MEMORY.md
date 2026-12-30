@@ -2,4 +2,5 @@
 - [Database loading and masking](database-loading-and-masking.md) — wrong-typed fields, grown vs rebuilt rows, masking tails and hangs, untested branches
 - [Summarise: files and spending](summarise-files-and-spending.md) — bad summary files stop harvest, missing guard, unreported cost, lost answers, advice that undoes itself, the digest
 - [Terminal and display](terminal-and-display.md) — tests that fail in a real terminal, ids printed raw, warnings hidden by captured stderr
-- [Deleting sessions](deleting-sessions.md) — text that survives, links, absent disks, advice in refusals, --project, stale days, -i, safe probing
+- [Deleting sessions](deleting-sessions.md) — text that survives, links, absent disks, advice in refusals, stale days, -i, safe probing
+- [Choosing by project](choosing-by-project.md) — folders that share a name, lent folders, leftovers, whole paths
