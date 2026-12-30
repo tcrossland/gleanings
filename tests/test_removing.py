@@ -897,8 +897,8 @@ class RemovingTest(Sandbox):
         before = self.files()
         said = (
             "left out, as the database doesn't have the latest of their transcripts, so they may "
-            f"have ended after the day given: {OWN}, {first}. Run harvest first. If it can't load "
-            "one, it says why\n"
+            f"have ended after the day that it gives: {OWN}, {first}. Run harvest first. If it "
+            "can't load one, it says why\n"
         )
         code, out, err = self.rm("--until", "2026-01-03", "--yes")
         self.assertEqual((code, err), (1, said))
@@ -906,7 +906,7 @@ class RemovingTest(Sandbox):
         kept = {name: at for name, at in before.items() if OTHER not in name and last not in name}
         self.assertEqual(self.files(), kept)
         said = self.refused("rm", "--until", "2026-01-03", "--project", "project", "--yes")
-        self.assertIn(f"day given: {OWN}. Run harvest first", said)
+        self.assertIn(f"the day that it gives: {OWN}. Run harvest first", said)
         self.assertEqual(self.rm("--since", "2026-01-01")[0], 0)  # it can't have ended before
         self.assertEqual(self.rm("--project", "project")[0], 0)
         self.harvest()
@@ -926,9 +926,11 @@ class RemovingTest(Sandbox):
         kept = {name: at for name, at in self.files().items() if any(map(name.count, ids))}
         code, _, err = self.rm("--until", "2026-01-03", "--yes")
         self.assertEqual(code, 1)
-        self.assertIn(f"after the day given: {', '.join(ids)}. Run harvest first", err)
+        self.assertIn(f"after the day that it gives: {', '.join(ids)}. Run harvest first", err)
         after = self.files()
-        self.assertEqual({name: after.get(name) for name in kept}, kept)
+        self.assertLessEqual(set(kept), set(after))
+        kept = {name: at for name, at in kept.items() if not name.startswith("home/")}
+        self.assertEqual({name: after[name] for name in kept}, kept)
 
     def test_session_whose_subagent_has_gone_on_is_left(self) -> None:
         self.running()
@@ -979,6 +981,95 @@ class RemovingTest(Sandbox):
                 self.assertTrue(harvests)
                 self.assertEqual((self.source / PROJECT / f"{id_}.jsonl").read_bytes(), before)
                 self.assertFalse(list(self.root.rglob(f"*{OTHER}*")))
+
+    def test_harvest_that_has_only_copied_when_sessions_are_chosen_hides_none(self) -> None:
+        self.running()
+        self.go_on()
+        find_new, harvests = database.find_new, []
+
+        def then_a_harvest(*given: object) -> object:
+            found = find_new(*given)
+            if not harvests:
+                harvests.append(True)
+                cut = mock.patch("gleanings.database.update", side_effect=KeyboardInterrupt)
+                with cut, self.assertRaises(KeyboardInterrupt):
+                    self.run_command("harvest")
+            return found
+
+        with mock.patch("gleanings.database.find_new", then_a_harvest):
+            self.assert_left(OWN)
+        self.assertTrue(harvests)
+
+    def test_nothing_goes_if_a_session_goes_on_after_it_was_chosen(self) -> None:
+        running = claude.running
+        for number, (options, harvested) in enumerate(
+            ((("--yes",), False), (("--yes",), True), (("-i",), False), (("-i",), True)), 3
+        ):
+            with self.subTest(options=options, harvested=harvested):
+                id_, asked = OWN.replace("1", str(number)), []
+                self.session(id_, "-made-zoo")
+                self.harvest()
+                path = self.source / "-made-zoo" / f"{id_}.jsonl"
+
+                def go_on(
+                    *_: object,
+                    path: Path = path,
+                    id_: str = id_,
+                    asked: list[bool] = asked,
+                    harvested: bool = harvested,
+                ) -> frozenset[str]:
+                    if not asked:
+                        asked.append(True)
+                        at = "2026-01-09T00:00:00Z"
+                        said = record("user", f"on-{id_}", "more", sessionId=id_, timestamp=at)
+                        with path.open("ab") as transcript:
+                            transcript.write(json.dumps(said).encode() + b"\n")
+                        if harvested:
+                            self.harvest()
+                    return frozenset()
+
+                chosen = ("--project", "zoo", "--until", "2026-01-03", *options)
+                with (
+                    mock.patch.object(claude, "running", go_on),
+                    mock.patch("builtins.input", return_value="y"),
+                    mock.patch("sys.stdin", io.StringIO("y\n")),
+                ):
+                    said = self.refused("rm", *chosen)
+                self.assertTrue(asked)
+                self.assertIn(f"chosen, so nothing was deleted: {id_}. Run harvest, then", said)
+                self.assertIn("on-", path.read_text())
+                self.assertTrue(list(self.archive.rglob(f"{id_}*")))
+                self.harvest()
+        self.assertIs(claude.running, running)
+
+    def test_sessions_that_may_have_gone_on_into_the_days_given_are_named(self) -> None:
+        third, last = OWN.replace("1", "3"), "2026-01-05T00:00:00Z"
+        self.running()
+        self.session(third)
+        said = record("user", "third", "hi", sessionId=third, timestamp=last)
+        self.transcript(said, name=f"{PROJECT}/{third}.jsonl")
+        self.harvest()
+        self.go_on()
+        self.go_on(third)
+        for days, chosen, left in (
+            (("--since", "2026-01-04"), {third}, [OWN]),  # third ended late enough already
+            (("--since", "2026-01-04", "--project", "project"), {third}, [OWN]),
+        ):
+            with self.subTest(days):
+                code, out, err = self.rm(*days)
+                self.assertEqual(code, 1)
+                found = re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE)
+                self.assertEqual(set(found), chosen)
+                self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), left)
+        said = self.refused("rm", "--since", "2026-01-04", "--until", "2026-01-10")
+        self.assertIn(f"after the day that it gives: {OWN}, {third}. Run harvest first", said)
+        said = self.refused("rm", "--until", "2025-12-31")
+        self.assertIn("no session to delete", said)
+        self.assertNotIn("Run harvest", said)  # as they had ended after that already
+        self.assertNotIn(OWN, self.refused("rm", "--since", "2026-01-04", "--project", "aquarium"))
+        self.assertEqual(self.rm("--since", "2026-01-04", "--yes")[0], 1)
+        self.assertFalse(list(self.root.rglob(f"*{third}*")))
+        self.assertTrue((self.source / SESSION).exists())
 
     def test_leftovers_in_a_session_s_folder_do_not_hold_it_back(self) -> None:
         self.running()

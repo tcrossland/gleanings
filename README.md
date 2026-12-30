@@ -317,9 +317,13 @@ The days work as they do in `ls`, and are in UTC. `rm` prints those it used, as 
 range can take in most of your sessions, so read the list before you use `--yes`. Sessions that aren't in the database
 are left out, as the day they ended isn't known. Without `--project`, `rm` only says how many there are.
 
-Run `harvest` before you use `--until`. `rm` leaves out any session that has gone on since the last one, as it may have
-ended later than the database says. It names those, and exits with 1. If one is still named after a `harvest`, that
-couldn't load it, and says why.
+Run `harvest` before you use either. `rm` leaves out a session that has gone on since the last one, if it may have ended
+after `--until`, or late enough for `--since`. It names those, and exits with 1. If one is still named after a `harvest`,
+that couldn't load it, and says why. If one goes on while `-i` asks, and may have ended after `--until`, nothing is
+deleted.
+
+The day is that of the last message `harvest` understood. If it says that something is archived, but not in the database,
+a session may have ended later than `ls` and `rm` say.
 
 To choose in any other way, pass on ids. If they come from `xargs`, `-i` needs its `-o`, or there is nobody to ask.
 

@@ -83,8 +83,8 @@ NOT_LOADED = (
     "session, so look at their files before you delete them by id"
 )
 CHANGED = (
-    "left out, as the database doesn't have the latest of their transcripts, so they may have "
-    "ended after the day given: {}. Run harvest first. If it can't load one, it says why"
+    "left out, as the database doesn't have the latest of their transcripts, so they may have ended "
+    "after the day that it gives: {}. Run harvest first. If it can't load one, it says why"
 )
 NO_DAY = (
     "other session has files but isn't in the database, so the day it ended isn't known",
@@ -664,7 +664,7 @@ def is_dated(options: argparse.Namespace) -> bool:
 
 
 def describe_choice(options: argparse.Namespace) -> str:
-    """The options that choose sessions, as they could be typed, with whole dates."""
+    """The options that choose sessions, with the dates that they stand for."""
     parts = (
         *([f"--project {options.project}"] if options.project is not None else []),
         *([f"--since {options.since}"] if options.since != date.min else []),
@@ -698,22 +698,26 @@ def pick_matching(
         describe_choice(options),
     )
     roots = (options.source, copies)
-    # Only --until needs this, as a session can't have ended earlier than the database says.
-    needed = options.until != date.max
     try:
-        # Asked before the days are read, or a harvest in between could hide a session.
-        late = removing.unharvested(every, *roots, path) if needed else frozenset()
+        # In this order, or a harvest in between could hide a session: those that are late, then all
+        # that they may be among, then those that match.
+        late = removing.unharvested(every, *roots, path) if is_dated(options) else frozenset()
+        by_then = removing.matching(path, project or "", date.min, options.until)
         listed, loaded = removing.matching(path, project or "", *days), removing.known_ids(path)
         ended_then = removing.matching(path, "", *days)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(f"can't tell which sessions match {choice}: {error}") from error
     ids = removing.sessions(every)
+    # A session can have ended later than the database says, but not earlier. So one that is late may
+    # have gone past --until, or on to --since.
+    settled = listed if options.until == date.max else ()
+    unsure = [session for session in by_then if session in late and session not in settled]
     without = [session for session in listed if session not in ids]
     in_folders = () if project is None else removing.in_folders(every, project, roots)
     others = sorted(set(in_folders).difference(listed))
     reasons = (
         (f"left out: {NO_FILES}", without),
-        (CHANGED, [session for session in listed if session in late]),
+        (CHANGED, unsure),
         (NOT_LISTED, [session for session in others if session in ended_then]),
         (NOT_LOADED, [session for session in others if session not in loaded]),
     )
@@ -721,9 +725,32 @@ def pick_matching(
     # Without a project, these can be many, and nothing says that they were meant.
     unknown = len(ids - loaded) if project is None else 0
     noted = (counted(unknown, *NO_DAY),) if unknown else ()
-    if not (chosen := tuple(session for session in listed if session in ids - late)):
+    if not (chosen := tuple(session for session in listed if session in ids.difference(unsure))):
         raise Refused(". ".join((f"no session to delete matches {choice}", *left, *noted)))
     return chosen, left, noted
+
+
+def refuse_if_later(
+    options: argparse.Namespace,
+    found: removing.Named,
+    chosen: Sequence[str],
+    copies: Path,
+    path: Path,
+) -> None:
+    """Refuse if a session chosen by --until may have gone past it since then, as while -i asked."""
+    if options.until == date.max:
+        return
+    try:
+        with nothing_unread():
+            late = removing.unharvested(found, options.source, copies, path)
+        still = removing.matching(path, options.project or "", options.since, options.until)
+    except (database.Unusable, sqlite3.Error) as error:
+        raise Refused(f"can't tell if any has changed, so nothing was deleted: {error}") from error
+    if gone := [session for session in chosen if session in late or session not in still]:
+        raise Refused(
+            f"changed since they were chosen, so nothing was deleted: {', '.join(gone)}. Run harvest, "
+            "then try again"
+        )
 
 
 def refuse_unless_told_which(options: argparse.Namespace) -> None:
@@ -795,6 +822,7 @@ def run_rm(options: argparse.Namespace) -> int:
             refuse_if_away(options.home)
             found = removing.only(removing.look(options.source, others, copies), chosen)
         refuse_if_running(chosen, others)  # asked again, as one may have been opened since
+        refuse_if_later(options, found, chosen, copies, path)  # or opened and closed
         number = counted(len(chosen), "session", "sessions")
         kept = f" and keeping {len(known) - len(chosen)}" if options.interactive else ""
         print(f"\nDeleting {number}{kept}, then building the database again.", flush=True)

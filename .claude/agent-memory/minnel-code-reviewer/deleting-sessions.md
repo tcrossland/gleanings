@@ -41,6 +41,15 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   forks of one session aren't `RELATED`, so with the original and one fork going, the other isn't named as keeping text.
   Compare what `-i` with `a`, `--yes` and the bare list each say of the same sessions.
 
+- **Choosing by day** (2026-12-30, a41d751..ea8ba57, fixed in the commit after). `removing.unharvested` settled the days
+  once, before the lock, so a session that was resumed and closed while `-i` waited still went. `refuse_if_later` in
+  `cli.py` now asks again under the lock. A session whose stale day is before `--since` was left out in silence, and
+  is now named. The order matters twice: transcripts then copies in `unharvested`, and late sessions, `by_then` and
+  `listed` in `pick_matching`. To test an order, stop a harvest between its copying and loading (`database.update`
+  raising KeyboardInterrupt): a whole harvest hides nothing. The second check can hide a mistake in the first, so
+  look at which of the two spoke.
+  On the real archive no session's day came from another session's transcript, or was behind records not understood.
+
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
 **How to apply:** probe with `RemovingTest` in `tests/test_removing.py` as a base class in a scratch copy.
