@@ -173,9 +173,10 @@ def known_ids(path: Path) -> frozenset[str]:
         return frozenset(id_ for (id_,) in found if ID.fullmatch(id_))
 
 
-def fits_all(project: str) -> bool:
-    """Whether part of a project's path would fit every session, as nothing or a space does."""
-    return not parameters(project)["project"].strip()
+def is_too_little(project: str) -> bool:
+    """Whether part of a project's path has no letter or digit. Nothing, a space and "-" fit every
+    session, and "." fits all that have one in their path, not those of the folder one is in."""
+    return not any(map(str.isalnum, project))
 
 
 def matching(path: Path, project: str) -> tuple[str, ...]:
@@ -184,18 +185,21 @@ def matching(path: Path, project: str) -> tuple[str, ...]:
         return tuple(id_ for (id_,) in opened.execute(MATCHING, parameters(project)))
 
 
-def unloaded(
-    named: Named, project: str, loaded: Collection[str], roots: Collection[Path]
-) -> tuple[str, ...]:
-    """The sessions that have something in a project's folder that matches, and aren't in the
-    database. A project has a folder in each of the roots. What is directly in a root has none."""
+def in_folders(named: Named, project: str, roots: Collection[Path]) -> frozenset[str]:
+    """The sessions that have something in a folder whose name fits part of a project's path. Each
+    project has a folder in each of the roots. What is directly in a root belongs to none.
+
+    They can be more than those that match. The database has one project for each session, and may
+    lack the session. It has the project's name, with "-" for "/", and only the last directory.
+    """
     part = as_name(parameters(project)["project"]).lower()
-    found = {
-        owner(path.name)
-        for path in (*named.originals, *named.copies)
-        if path.parent not in roots and part in path.parent.name.lower()
-    }
-    return tuple(sorted(found - {None, *loaded}))
+
+    def fitting(paths: Iterable[Path]) -> tuple[Path, ...]:
+        return tuple(
+            path for path in paths if path.parent not in roots and part in path.parent.name.lower()
+        )
+
+    return sessions(Named((), fitting(named.originals), fitting(named.copies), ()))
 
 
 def was_loaded(path: Path) -> bool:

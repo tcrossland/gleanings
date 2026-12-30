@@ -73,9 +73,13 @@ NO_FILES = (
     "no files are named after {}, though the database has text of it. "
     "That most likely came from the transcript of a session forked or resumed from it"
 )
+NOT_LISTED = (
+    "left out, as ls doesn't list them for this --project, though they have files in a folder that "
+    "fits it: {}. To delete them, give their ids"
+)
 NOT_LOADED = (
-    "left out, as the database doesn't have them: {}. Run harvest first, or give their ids instead "
-    "of --project"
+    "left out, as the database doesn't have them: {}. Run harvest first. Any still named after that "
+    "hold no messages: to delete them, give their ids"
 )
 UNREAD_DATABASE = "not known, as the database can't be read."
 
@@ -626,10 +630,11 @@ def pick_project(
         raise Refused(f"can't tell which sessions match --project: {error}") from error
     ids = removing.sessions(every)
     without = [session for session in listed if session not in ids]
-    unloaded = removing.unloaded(every, project, loaded, roots)
+    others = sorted(removing.in_folders(every, project, roots).difference(listed))
     reasons = (
         (f"left out: {NO_FILES}", without),
-        (NOT_LOADED, unloaded),
+        (NOT_LISTED, [session for session in others if session in loaded]),
+        (NOT_LOADED, [session for session in others if session not in loaded]),
     )
     left = tuple(reason.format(", ".join(those)) for reason, those in reasons if those)
     if not (chosen := tuple(session for session in listed if session in ids)):
@@ -638,13 +643,15 @@ def pick_project(
 
 
 def refuse_unless_told_which(options: argparse.Namespace) -> None:
-    """Refuse rm unless it was given either ids or part of a project's path that isn't in all."""
+    """Refuse rm unless it was given either ids or enough of a project's path."""
     if options.project is None and not options.sessions:
         raise Refused("say which sessions: give their ids, or --project")
     if options.project is not None and options.sessions:
         raise Refused("give either ids or --project, not both")
-    if options.project is not None and removing.fits_all(options.project):
-        raise Refused(f"--project '{options.project}' would match every session")
+    if options.project is not None and removing.is_too_little(options.project):
+        raise Refused(
+            f"--project '{options.project}' has no letter or digit in it, so it could fit any project"
+        )
 
 
 def run_rm(options: argparse.Namespace) -> int:

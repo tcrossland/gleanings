@@ -407,10 +407,11 @@ class RemovingTest(Sandbox):
             ((), "say which sessions: give their ids, or --project"),
             (("--project", "zoo", OWN), "either ids or --project, not both"),
             (("--project", "", OWN), "either ids or --project, not both"),
-            (("--project", ""), "--project '' would match every session"),
-            (("--project", "/"), "would match every session"),
-            (("--project", " "), "would match every session"),
-            (("--project", " //"), "would match every session"),
+            (("--project", ""), "--project '' has no letter or digit in it"),
+            *(
+                ((f"--project={part}",), "has no letter or digit in it")
+                for part in ("/", " ", " //", ".", "..", "./", "-", "~")
+            ),
             (("--project", "aquarium"), "no session to delete matches --project aquarium"),
             (("--project", "project"), f"in use, so nothing was deleted: {OTHER}. "),
         ):
@@ -435,8 +436,8 @@ class RemovingTest(Sandbox):
         left_over.write_text("{}")  # as when rm was cut off
         self.write(f"{direct}.jsonl", b"{}\n")  # in no project's folder
         said = (
-            f"left out, as the database doesn't have them: {new}, {only_copied}. "
-            "Run harvest first, or give their ids instead of --project\n"
+            f"left out, as the database doesn't have them: {new}, {only_copied}. Run harvest first. "
+            "Any still named after that hold no messages: to delete them, give their ids\n"
         )
         code, out, err = self.rm("--project", "Zoo")
         self.assertEqual((code, err), (1, said))
@@ -453,6 +454,71 @@ class RemovingTest(Sandbox):
             path.rename(self.root / path.name)
         self.run_command("harvest")
         self.assertIn(f"have them: {only_copied}. ", self.refused("rm", "--project", "zoo"))
+
+    def test_leftovers_without_messages_can_be_deleted_as_it_says(self) -> None:
+        self.zoo()
+        released, output = (OWN.replace("1", n) for n in "56")
+        self.write(f"-made-Zoo/{released}.desktop-released.json", b"{}")
+        self.write(f"-made-Zoo/{output}/tool-results/b.txt", b"output")
+        self.harvest()
+        code, _, err = self.rm("--project", "zoo", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn(f"doesn't have them: {released}, {output}. Run harvest first. Any still", err)
+        self.removed(released, output)
+        self.assertIn("no session to delete", self.refused("rm", "--project", "zoo"))
+        self.assertFalse(list(self.root.rglob("-made-Zoo/*")))
+
+    def test_sessions_that_ls_does_not_list_for_a_folder_that_fits_are_named(self) -> None:
+        self.zoo()
+        here, ended_elsewhere, moved = (OWN.replace("1", n) for n in "567")
+        for id_, folder in ((here, "/made/zoo"), (ended_elsewhere, "/elsewhere")):
+            said = record("user", f"message-{id_}", "walrus", sessionId=id_, cwd=folder)
+            self.transcript(said, name=f"-made-zoo/{id_}.jsonl")
+        self.session(moved, "-made-aquarium")
+        last = "2026-01-04T00:00:00Z"
+        said = record("user", "moved", "bye", sessionId=moved, timestamp=last)
+        self.transcript(said, name=f"-made-shop/{moved}.jsonl")
+        self.harvest()
+        for part, chosen, left in (
+            ("/made/zoo", here, {ended_elsewhere, OWN.replace("1", "4"), OWN.replace("1", "3")}),
+            ("shop", moved, set()),
+        ):
+            with self.subTest(part):
+                code, out, err = self.rm("--project", part)
+                self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [chosen])
+                self.assertEqual(set(re.findall(r"[0-9a-f-]{36}", err)), left)
+                self.assertEqual(code, 1 if left else 0)
+        self.assertRegex(
+            self.refused("rm", "--project", "aquarium"),
+            f"no session to delete .* as ls doesn't list them for this --project, .*: {moved}. To",
+        )
+        before = self.files()
+        code, _, err = self.rm("--project", "/made/zoo", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn(ended_elsewhere, err)
+        self.assertEqual(
+            self.files(), {name: state for name, state in before.items() if here not in name}
+        )
+
+    def test_nothing_deleted_still_fails_if_any_was_left_out(self) -> None:
+        self.zoo()
+        self.session(OWN.replace("1", "5"), "-made-Zoo")
+        with mock.patch("sys.stdin", io.StringIO("n\nn\n")):
+            code, out, _ = self.rm("-i", "--project", "zoo")
+        self.assertEqual(code, 1)
+        self.assertTrue(out.endswith("Nothing has been deleted.\n"))
+
+    def test_question_labels_the_project_as_ls_does(self) -> None:
+        self.running()
+        worktree = OWN.replace("1", "3")
+        self.session(worktree, "-made-up--claude-worktrees-x")
+        self.session(OWN.replace("1", "4"), "-made-up")  # whose folder can be told
+        self.harvest()
+        labels = {
+            line.split()[1]: line.split()[4] for line in self.run_command("ls")[1].splitlines()
+        }
+        self.assertEqual(labels[worktree[:8]], "up")
+        self.assertIn(f"Delete {worktree} (2026-01-01, up, ", self.answering("n\n", worktree)[1])
 
     def test_sessions_of_a_project_without_files_are_named(self) -> None:
         self.running()

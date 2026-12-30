@@ -27,8 +27,9 @@ about each session instead. Without any of these it only lists what would go.
 - The database goes first and the archive's copies last. If `rm` is cut off, running it again finishes the job.
 
 Amended 2026-12-30: `--project` can choose the sessions instead of ids. They are those that `ls --project` lists, so
-that `ls` shows what would go. It refuses text that fits every session, such as an empty shell variable, and names any
-session in a matching folder that it leaves out. Everything above holds for these sessions too.
+that `ls` shows what would go. It refuses text without a letter or digit, such as an empty shell variable or `.`, but
+other text can still fit more than one project. It names any session that it leaves out though it has files in a folder
+that fits. Everything above holds for these sessions too.
 
 ## Consequences
 

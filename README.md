@@ -280,8 +280,16 @@ gleanings rm -i --project zoo
 
 This takes the sessions that `gleanings ls --project zoo` lists. As there, the text can be **any part of the path**, so
 `zoo` also fits `~/src/zoo2`, and a session elsewhere that was last in a directory named `zoo`. Read the list before you
-use `--yes`. Sessions in a matching folder that haven't been harvested are named and left out, and the exit code is then
-1.
+use `--yes`. It needs a letter or a digit, so `.` doesn't stand for the folder you are in.
+
+`rm` names any other session that has files in a folder that fits, leaves it out, and exits with 1. There are two kinds:
+
+- Those that `ls` doesn't list for that text. A whole path finds only the sessions that were last in that directory or
+  below it, so a session that ended elsewhere is one of these. The last part of the path finds more.
+- Those that aren't in the database. Run `harvest` first. Any that are still named hold no messages, only leftovers such
+  as saved tool output.
+
+To delete those as well, give their ids.
 
 To choose in any other way, pass on the ids that `ls` prints. With `-i`, `xargs` needs `-o`, or there is nobody to ask:
 
