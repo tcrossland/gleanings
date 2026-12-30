@@ -483,6 +483,66 @@ class RemovingTest(Sandbox):
         self.assertEqual(out.count(f"{text} in them: {OTHER}\n"), 1)
         self.assertNotIn("if you keep them: 1111", out.partition("-made-zoo: ")[2])
 
+    def test_sessions_related_to_only_some_of_a_project_are_named_before_all(self) -> None:
+        self.running()
+        one, two, fork = (OWN.replace("1", n) for n in "345")
+        self.session(one, "-made-zoo")
+        self.resumed(two, "-made-zoo", one)
+        self.resumed(fork, "-made-shop", two)
+        self.harvest()
+        text = "    Text some of them share with these stays"
+        out = self.answering("n\nn\n", one, two)[1]
+        first = out.partition("[y/N/a/q] ")[0]
+        self.assertIn(f"{text} in them: {fork}\n", first)  # but not one that "all" would delete
+        self.assertEqual(out.count("some of them"), 1)
+        out = self.answering("n\nn\nn\n", one, two, fork)[1]
+        self.assertIn(f"{text} only if you keep them: {fork}\n", out)
+        out = self.answering("y\na\n", fork, one, two)[1]
+        self.assertNotIn("some of them", out)
+
+    def test_a_name_that_stands_for_two_folders_is_two_projects(self) -> None:
+        self.running()
+        one, two = (OWN.replace("1", n) for n in "34")
+        for id_, folder in ((one, "/made/my.zoo"), (two, "/made/my-zoo")):
+            said = record("user", f"message-{id_}", "walrus", sessionId=id_, cwd=folder)
+            self.transcript(said, name=f"-made-my-zoo/{id_}.jsonl")
+        self.harvest()
+        out = self.answering("a\nn\n", one, two)[1]
+        self.assertTrue(out.startswith("2 sessions in 2 projects: "))
+        self.assertIn("\n/made/my.zoo: 1 session, ", out)
+        self.assertIn("\nDeleting 1 session and keeping 1, ", out)
+        self.assertTrue(list(self.source.rglob(f"{two}.jsonl")))
+
+    def test_ids_that_start_alike_are_told_apart_when_asking(self) -> None:
+        self.running()
+        one, two = (f"{OWN[:-1]}{end}" for end in "23")
+        self.session(one, "-made-zoo")
+        self.session(two, "-made-zoo")
+        self.harvest()
+        out = self.answering("n\nn\n", one, two)[1]
+        for id_ in (one, two):
+            self.assertIn(f"\nDelete {id_} (", out)
+            self.assertIn(f"\n    2026-01-01  {id_}  (no title)\n", out)
+
+    def test_many_related_sessions_are_named_once_and_counted(self) -> None:
+        self.running()
+        one, two = (OWN.replace("1", n) for n in "34")
+        others = [f"{OWN[:-1]}{end}" for end in "2345678"]
+        for id_ in others:
+            self.session(id_, "-made-shop")
+        self.resumed(one, "-made-zoo", *others)
+        self.resumed(two, "-made-zoo", *others)
+        self.harvest()
+        out = self.answering("n\nn\n", one, two)[1]
+        self.assertIn(f"these stays in them: {', '.join(others[:5])} and 2 more\n", out)
+        self.assertEqual(out.count("with these stays"), 1)
+
+    def test_opening_says_how_many_the_database_lacks(self) -> None:
+        self.running()
+        self.session(OWN.replace("1", "3"), "-made-zoo")  # not harvested
+        out = self.rm(OWN, OWN.replace("1", "3"))[1]
+        self.assertRegex(out, r"\n2 sessions, 1 of them not in the database: \d+ files, ")
+
     def test_interrupted_at_a_question_nothing_is_deleted(self) -> None:
         self.running()
         before = self.files()

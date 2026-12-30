@@ -167,8 +167,10 @@ def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
         if not (row := opened.execute(ABOUT, [session]).fetchone()):
             return None
         related = tuple(id_ for (id_,) in opened.execute(RELATED, {"id": session}))
-        project, _ = home_project(*row[3:])
-        return Known(row[0][:10], folders.get(project, project), names(*row[1:3]), related)
+        project, folder = home_project(*row[3:])
+        # The session's own folder comes first, as the name may stand for several.
+        folder = folder or folders.get(project, project)
+        return Known(row[0][:10], folder, names(*row[1:3]), related)
 
     with closing(database.open_to_read(path)) as opened:
         folders = find_folders(opened)
@@ -356,6 +358,18 @@ def questions(
         )
         for group in groups
     }
+    # What sessions of a project share with others, for whoever answers for all of them at once.
+    some = {
+        group.sessions[0]: sorted(
+            {
+                one
+                for session in group.sessions
+                for one in related_left(known[session], group.sessions)
+            }
+        )
+        for group in groups
+        if len(group.sessions) > 1 and not shared[group.sessions[0]]
+    }
     each = {session: describe_one(session, named, known[session]) for session in order}
 
     def show(session: str, chosen: Collection[str]) -> str:
@@ -363,7 +377,10 @@ def questions(
             left = [one for one in those if one not in chosen]
             return describe_related(left, who, order[order.index(session) :])
 
-        above = related(shared[session], "they share")
+        above = (
+            *related(shared[session], "they share"),
+            *related(some.get(session, ()), "some of them share"),
+        )
         beside = () if shared[session] else related(related_left(known[session], ()), "it shares")
         heading = headings.get(session)
         return printable(

@@ -86,9 +86,9 @@ YES, ALL, QUIT = {"y": "y", "yes": "y"}, {"a": "a", "all": "a"}, {"q": "q", "qui
 ONLY_YES, NOT_ALL = ("[y/N]", YES), ("[y/N/q]", YES | QUIT)
 ANSWERS = ("[y/N/a/q]", YES | ALL | QUIT)
 HOW_TO_ANSWER = (
-    "y deletes the session, and Enter keeps it. a deletes it and the rest of its project. q keeps it "
-    "and\nall that follow. Nothing is deleted until the questions end. Ctrl-C ends them, and deletes "
-    "nothing."
+    "y deletes the session, and Enter keeps it. a, if offered, deletes it and the rest of its project. "
+    "q\nkeeps it and all that follow. Nothing is deleted until the questions end. Ctrl-C ends them, "
+    "and\ndeletes nothing."
 )
 INTERRUPTED = 130  # the exit code that a shell gives a command that Ctrl-C stopped
 UNREAD_DATABASE = "not known, as the database can't be read."
@@ -873,7 +873,10 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         "-f", "--yes", action="store_true", help="go ahead: delete them all, without asking"
     )
     consent.add_argument(
-        "-i", "--interactive", action="store_true", help="ask before deleting each session"
+        "-i",
+        "--interactive",
+        action="store_true",
+        help="ask about each session, by project, before deleting any",
     )
     teller = add(
         "status",
