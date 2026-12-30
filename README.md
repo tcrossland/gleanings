@@ -334,7 +334,7 @@ Some traces stay:
 - Whatever Anthropic keeps on its servers.
 - Text that is also in another session. One that was forked or resumed from this one repeats what came before, and
   `search` may still find that. `rm` names the sessions it knows of, and says afterwards if the database still has
-  messages of the one you deleted. To be rid of those, delete the other sessions too.
+  messages of the one you deleted, or still lists it, with its title. To be rid of those, delete the other sessions too.
 
 If `rm` is cut off, or says that not everything was deleted, run it again. With `--project`, run `harvest` first, as the
 database may have gone. If `rm` then finds no files of the session, run `harvest`, which builds the database again.
