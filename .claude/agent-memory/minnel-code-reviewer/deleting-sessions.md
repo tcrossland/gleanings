@@ -33,6 +33,10 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   `project`, so a session last in another directory is missed. The same function told people to run `harvest` for
   leftovers that harvest never puts in the database (only a `.desktop-released.json`, or only tool output). Count
   each kind on the real database, read-only and numbers only. `fits_all` let `.` and `-` through.
+  The re-run (66a2c35..f60f9d7) found the new advice, "still named after that hold no messages", false: a copy that
+  can't be read, a transcript whose records all bear another session's id, and records in an unfamiliar form are
+  missing from `sessions` too. Two real transcripts were of the second kind. "Not in the database" never proves
+  "empty". Also, `as_name` turns "é" into "-", which fits every folder, so `is_too_little` has to test that form.
 
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
