@@ -35,6 +35,7 @@ from gleanings.listing import (
     counted,
     describe_all,
     describe_briefly,
+    label,
     list_summaries,
     totals,
 )
@@ -546,7 +547,7 @@ def agreed(known: Mapping[str, removing.Known | None]) -> tuple[str, ...]:
     """Those of some sessions that the user says to delete, asked about one at a time."""
 
     def ask(session: str, about: removing.Known | None) -> bool:
-        which = f" ({about.day}, {about.project}, {about.names[0]})" if about else ""
+        which = f" ({about.day}, {label(about.project)}, {about.names[0]})" if about else ""
         try:
             answer = input(visible(f"Delete {session}{which}? [y/N] "))
             return answer.strip().lower() in ("y", "yes")
@@ -671,7 +672,12 @@ def run_rm(options: argparse.Namespace) -> int:
         found = removing.only(every, chosen)
         missing = copies if has_none(copies) else None
         known = recall(path, chosen)
-        described = removing.describe(found, known, others, missing)
+        described = "\n\n".join(
+            (
+                removing.describe_projects(found, known),
+                removing.describe_whole(found, known, others, missing),
+            )
+        )
     for line in (*found.skipped, *left):
         print(visible(line), file=sys.stderr)
     incomplete = 1 if found.skipped or left else 0

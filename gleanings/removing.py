@@ -10,13 +10,13 @@ import shutil
 import sqlite3
 import stat
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
 from gleanings import database
-from gleanings.listing import as_name, find_folders, home_project, label
+from gleanings.listing import as_name, counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
 from gleanings.selection import CHOSEN, parameters
@@ -26,6 +26,7 @@ ID_LENGTH = 36
 HISTORY = "file-history"  # has a folder for each session
 PLANS = "plans"  # has files named with some words and then the id of a session
 NAMED = 5  # related sessions
+UNKNOWN = "not in the database"
 
 MATCHING = f"SELECT s.id FROM sessions s WHERE {CHOSEN} ORDER BY s.ended, s.id"
 ABOUT = """
@@ -63,9 +64,16 @@ class Known(NamedTuple):
     """What the database says of a session."""
 
     day: str
-    project: str  # as ls labels it
+    project: str  # its folder, or Claude Code's name for that if the folder can't be told
     names: tuple[str, ...]
     related: tuple[str, ...]  # the sessions it was made from, and those made from it
+
+
+class Group(NamedTuple):
+    """Some sessions of a project."""
+
+    project: str  # as in Known, or UNKNOWN
+    sessions: tuple[str, ...]
 
 
 def owner(name: str) -> str | None:
@@ -159,7 +167,7 @@ def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
             return None
         related = tuple(id_ for (id_,) in opened.execute(RELATED, {"id": session}))
         project, _ = home_project(*row[3:])
-        return Known(row[0][:10], label(folders.get(project, project)), names(*row[1:3]), related)
+        return Known(row[0][:10], folders.get(project, project), names(*row[1:3]), related)
 
     with closing(database.open_to_read(path)) as opened:
         folders = find_folders(opened)
@@ -230,31 +238,80 @@ def files_in(paths: Iterable[Path]) -> str:
     return f"{len(found)} {'file' if len(found) == 1 else 'files'}, {in_units(sum(found))}"
 
 
-def describe_related(related: Sequence[str]) -> str:
+def related_left(about: Known | None, going: Collection[str]) -> tuple[str, ...]:
+    """The sessions that a session shares text with, but for those that are going too."""
+    return tuple(one for one in about.related if one not in going) if about else ()
+
+
+def describe_related(related: Sequence[str], who: str) -> str:
     more = f" and {len(related) - NAMED} more" if len(related) > NAMED else ""
-    return f"Text it shares with these stays in them: {', '.join(related[:NAMED])}{more}"
+    return f"Text {who} with these stays in them: {', '.join(related[:NAMED])}{more}"
 
 
-def describe_one(session: str, named: Named, known: Known | None, chosen: Collection[str]) -> str:
-    """A session, and each folder that something of it would be deleted from."""
-    heading = [f"{known.day}  {known.names[0]}", *known.names[1:], session] if known else [session]
+def by_project(known: Mapping[str, Known | None]) -> tuple[Group, ...]:
+    """Some sessions by project, with projects in the order in which the first of each comes. Those
+    that the database lacks have a group of their own."""
+    groups: dict[str, list[str]] = {}
+    for session, about in known.items():
+        groups.setdefault(about.project if about else UNKNOWN, []).append(session)
+    return tuple(Group(project, tuple(those)) for project, those in groups.items())
+
+
+def shared_by(
+    group: Group, known: Mapping[str, Known | None], going: Collection[str]
+) -> tuple[str, ...]:
+    """The sessions that all of a project's share text with, if there are several and those are the
+    same for each."""
+    found = {related_left(known[session], going) for session in group.sessions}
+    return found.pop() if len(group.sessions) > 1 and len(found) == 1 else ()
+
+
+def describe_one(
+    session: str, named: Named, about: Known | None, related: Sequence[str] = ()
+) -> str:
+    """A session, and each folder that files of it would be deleted from."""
+    heading = [f"{about.day}  {about.names[0]}", *about.names[1:], session] if about else [session]
     places: dict[Path, list[Path]] = {}
     for path in every(only(named, {session})):
         places.setdefault(path.parent, []).append(path)
-    related = [one for one in known.related if one not in chosen] if known else []
+    files = [
+        f"{shorten(str(folder))}: {files_in(paths)}"
+        for folder, paths in places.items()
+        if any(map(sizes, paths))
+    ]
     return "\n    ".join(
         (
             *heading,
-            *(f"{shorten(str(folder))}: {files_in(paths)}" for folder, paths in places.items()),
-            *([describe_related(related)] if related else []),
+            *(files or ["only empty folders"]),
+            *([describe_related(related, "it shares")] if related else []),
         )
     )
 
 
-def describe(
+def describe_group(group: Group, named: Named, shared: Sequence[str]) -> str:
+    """The heading above a project's sessions."""
+    number = counted(len(group.sessions), "session", "sessions")
+    heading = f"{shorten(group.project)}: {number}, {files_in(every(only(named, group.sessions)))}"
+    return "\n    ".join((heading, *([describe_related(shared, "they share")] if shared else [])))
+
+
+def describe_projects(named: Named, known: Mapping[str, Known | None]) -> str:
+    """Each session that would be deleted, by project."""
+
+    def described(group: Group) -> Iterator[str]:
+        shared = shared_by(group, known, known)
+        yield describe_group(group, named, shared)
+        for session in group.sessions:
+            about = known[session]
+            yield describe_one(session, named, about, () if shared else related_left(about, known))
+
+    return printable(block for group in by_project(known) for block in described(group))
+
+
+def describe_whole(
     named: Named, known: Mapping[str, Known | None], beside: Path, missing: Path | None
 ) -> str:
-    """What deleting some sessions would take away, and what it would leave. Missing is where the
+    """How much some sessions come to, and what deleting them would leave. Missing is where the
     archive would be, if there is none or it is empty."""
     stays = (
         *(f"a plan, in {shorten(str(path))}" for path in find_plans(beside, known)),
@@ -263,14 +320,20 @@ def describe(
         "anything else that Claude Code keeps, such as debug logs, task lists and pasted text",
         "whatever Anthropic keeps on its servers",
     )
-    total = f"{len(known)} sessions: {files_in(every(named))}"
-    blocks = (
-        "To be deleted for good, with no way to bring it back:",
-        *(describe_one(session, named, about, known) for session, about in known.items()),
-        *([total] if len(known) > 1 else []),
-        *([f"Nothing is archived in {shorten(str(missing))}."] if missing else []),
-        "\n    ".join(("Not deleted:", *stays)),
+    number = counted(len(known), "session", "sessions")
+    projects = counted(len(by_project(known)), "project", "projects")
+    total = f"{number} in {projects}: {files_in(every(named))}"
+    return printable(
+        (
+            f"{total}. What is deleted can't be brought back.",
+            *([f"Nothing is archived in {shorten(str(missing))}."] if missing else []),
+            "\n    ".join(("Not deleted:", *stays)),
+        )
     )
+
+
+def printable(blocks: Iterable[str]) -> str:
+    """Blocks of lines, with a blank line between them, and nothing that a terminal would obey."""
     return "\n\n".join("\n".join(map(visible, block.split("\n"))) for block in blocks)
 
 
@@ -313,7 +376,14 @@ def remove(named: Named, chosen: Collection[str], archive: Path, path: Path) -> 
     if problem:
         left = f"not everything was deleted: {problem}. Put that right and run this again."
         return Outcome(rebuilt.counts, (left, *rebuilt.problems))
-    deleted = Outcome(Counter({f"{'file' if number == 1 else 'files'} deleted": number}))
+    deleted = Outcome(
+        Counter(
+            {
+                f"{'session' if len(chosen) == 1 else 'sessions'} deleted": len(chosen),
+                f"{'file' if number == 1 else 'files'} deleted": number,
+            }
+        )
+    )
     try:
         held = still_held(path, chosen) if archive.exists() else ()
     except database.Unusable, sqlite3.Error:

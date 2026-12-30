@@ -134,7 +134,9 @@ class RemovingTest(Sandbox):
             (folder / name).write_bytes(b"old")
         out = self.removed(OWN)
         self.assertEqual(self.files(), kept)
-        self.assertRegex(out, r"\n\d+ files deleted, \d+ loaded into the database\n$")
+        self.assertRegex(
+            out, r"\n1 session deleted, \d+ files deleted, \d+ loaded into the database\n$"
+        )
         self.assertFalse(list(self.root.rglob(f"*{OWN}")))  # nor any folder
 
     def test_it_stays_gone(self) -> None:
@@ -282,7 +284,7 @@ class RemovingTest(Sandbox):
         out = self.rm(OTHER[:4], OWN, OTHER)[1]
         self.assertLess(out.index(f"    {OTHER}\n"), out.index(f"    {OWN}\n"))
         self.assertEqual(out.count(f"    {OTHER}\n"), 1)
-        self.assertRegex(out, r"\n2 sessions: 18 files, ")
+        self.assertRegex(out, r"\n2 sessions in 1 project: 18 files, ")
         with mock.patch("gleanings.database.rebuild", wraps=database.rebuild) as rebuilt:
             self.removed(OTHER[:4], OWN)
         self.assertEqual(rebuilt.call_count, 1)
@@ -291,6 +293,63 @@ class RemovingTest(Sandbox):
     def test_nothing_goes_if_any_id_is_wrong(self) -> None:
         self.running()
         self.assert_refused("no files of such a session: 3333, 4444", OWN, "3333", OTHER, "4444")
+
+    def resumed(self, id_: str, project: str, *others: str) -> None:
+        """Add a session that was made from others."""
+        made_from = [{"type": "claude_code_session", "via": "fork", "id": one} for one in others]
+        self.transcript(
+            {"type": "derived-from", "sessionId": id_, "sessions": made_from},
+            record("user", f"message-{id_}", f"walrus of {id_}", sessionId=id_),
+            name=f"{project}/{id_}.jsonl",
+        )
+
+    def test_sessions_are_listed_by_project(self) -> None:
+        one, two, three = (OWN.replace("1", n) for n in "345")
+        for id_, folder in ((one, "/made/zoo"), (two, "/other/zoo"), (three, "/made/zoo")):
+            said = record("user", f"message-{id_}", "walrus", sessionId=id_, cwd=folder)
+            self.transcript(said, name=f"{folder.replace('/', '-')}/{id_}.jsonl")
+        self.harvest()
+        out = self.rm(one, two, three)[1]
+        found = re.findall(
+            r"^(/\S+): (\d sessions?), (\d files)|^    ([0-9a-f-]{36})$", out, re.MULTILINE
+        )
+        self.assertEqual(
+            found,
+            [
+                ("/made/zoo", "2 sessions", "4 files", ""),
+                ("", "", "", one),
+                ("", "", "", three),
+                ("/other/zoo", "1 session", "2 files", ""),
+                ("", "", "", two),
+            ],
+        )
+        self.assertIn("\n3 sessions in 2 projects: 6 files, ", out)
+        self.assertNotIn("0 files", out)
+
+    def test_sessions_that_a_whole_project_shares_text_with_are_named_once(self) -> None:
+        one, two, three = (OWN.replace("1", n) for n in "345")
+        self.resumed(one, "-made-zoo", OWN)
+        self.resumed(two, "-made-zoo", OWN)
+        self.resumed(three, "-made-shop", OWN, OTHER)
+        self.harvest()
+        out = self.rm(one, two, three)[1]
+        shared = f"    Text they share with these stays in them: {OWN}\n"
+        self.assertEqual(out.count("Text they share"), 1)
+        self.assertLess(out.index(shared), out.index(f"    {one}\n"))
+        self.assertIn(f"    Text it shares with these stays in them: {OWN}, {OTHER}\n", out)
+        self.assertEqual(out.count("Text it shares"), 1)
+        self.resumed(two, "-made-zoo", OWN, OTHER)
+        self.harvest()
+        out = self.rm(one, two)[1]
+        self.assertNotIn("Text they share", out)
+        self.assertEqual(out.count("Text it shares"), 2)
+
+    def test_folders_without_files_are_not_listed(self) -> None:
+        empty = OWN.replace("1", "3")
+        (self.history / empty).mkdir()
+        self.assertIn(f"\n{empty}\n    only empty folders\n", self.rm(empty)[1])
+        (self.history / OWN / "0123@v1").unlink()
+        self.assertNotIn("file-history", self.rm(OWN)[1])
 
     def test_f_is_short_for_yes(self) -> None:
         self.assertEqual(self.rm("-f", OWN)[0], 0)
@@ -314,7 +373,9 @@ class RemovingTest(Sandbox):
         self.assertEqual(self.answering("n\n", OWN, OWN[:4])[1].count("[y/N]"), 1)
         code, out = self.answering("n\nY\n", OWN, OTHER)
         self.assertEqual(code, 0)
-        self.assertLess(out.index("To be deleted"), out.index(f"Delete {OWN} (2026-01-01, "))
+        self.assertLess(
+            out.index("2 sessions in 1 project: "), out.index(f"Delete {OWN} (2026-01-01, ")
+        )
         self.assertEqual(self.rows("SELECT id FROM sessions"), [(OWN,)])
         self.assertTrue((self.source / SESSION).exists())
         self.assertFalse(list(self.root.rglob(f"*{OTHER}*")))

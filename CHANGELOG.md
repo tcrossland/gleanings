@@ -10,6 +10,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ### Changed
 
+- `rm` lists sessions by project, names the sessions that a whole project shares text with only once, and says how many sessions it deleted.
 - `rm -i` gives the day, project and name of the session that it asks about, not only its id.
 - `ls` prints its last line, the number of summaries, to stderr, and "nothing found" too. So another command can read the list of sessions. `ls -l` and `ls -ll` are as before.
 
