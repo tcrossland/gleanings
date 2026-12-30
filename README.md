@@ -85,7 +85,8 @@ whole question works too. It can only find words that were used, so if a search 
 
 - `--project` takes part of a project's path, or a whole one that starts with `/`. A whole path, such as `"$PWD"`, means
   that folder and those in it, so `/src/zoo` leaves out `/src/zoo2`. It finds the sessions of the projects there, even
-  those that ended in another directory, and any other session that ended there.
+  those that ended in another directory, and any other session that ended there. A symlink stands for the folder it
+  leads to.
 - `--since` and `--until` take the first and last day to include. A session belongs to the day it ended, which is the
   date that every command prints for it.
 
@@ -297,6 +298,10 @@ This takes the sessions that `gleanings ls --project zoo` lists. As there, the t
 `zoo` also fits `~/src/zoo2`, and a session elsewhere that was last in a directory named `zoo`. Read the list before you
 use `--yes`. For the folder you are in and those in it, give `--project "$PWD"`. A `.` doesn't stand for that, as the text
 needs a letter or a digit.
+
+Claude Code has one name for folders such as `/src/foo-bar` and `/src/foo/bar`. If a session's transcript never mentions
+its project's folder, it is taken to be in the only one known with that name, which can be the wrong one. So read the list
+for a whole path too.
 
 `rm` names any other session that has files in a folder that fits, leaves it out, and exits with 1. There are two kinds:
 

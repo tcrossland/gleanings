@@ -1,10 +1,13 @@
 """Choosing sessions by date, which works the same way in every command that does."""
 
 import re
+import tempfile
 import unittest
 from datetime import UTC, date, datetime
+from pathlib import Path
 from unittest import mock
 
+from gleanings.folders import as_name
 from gleanings.selection import as_day
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import Sandbox, record
@@ -227,3 +230,39 @@ class ProjectTest(Sandbox):
                     self.assertIn("no session to delete", self.refused("rm", given))
         _, listed, _ = self.run_command("ls", "--project", "/")
         self.assertEqual(listed, self.run_command("ls")[1])
+
+    def test_a_path_through_a_symlink_is_the_folder_it_leads_to(self) -> None:
+        with tempfile.TemporaryDirectory() as made:
+            root = Path(made).resolve()
+            zoo, link, everything = root / "zoo", root / "link", root / "everything"
+            zoo.mkdir()
+            link.symlink_to(root)
+            everything.symlink_to("/")
+            real, moved, other = (f"{n}0000000-0000-0000-0000-000000000000" for n in "123")
+            unread = "40000000-0000-0000-0000-000000000000"
+            for id_, folder in (
+                (real, str(zoo)),
+                (moved, f"{link}/zoo"),  # from when that was a folder
+                (other, f"{root}/zoo2"),
+            ):
+                said = record("user", id_, "Count the walruses", sessionId=id_, cwd=folder)
+                self.transcript(said, name=f"{as_name(folder)}/{id_}.jsonl")
+            self.harvest()
+            self.write(f"{as_name(f'{zoo}/docs')}/{unread}.jsonl", b"{}\n")
+            for text, expected, left in (
+                (f"{link}/zoo", {real, moved}, [unread]),
+                (f"{link}/zoo/", {real, moved}, [unread]),
+                (str(zoo), {real}, [unread]),
+            ):
+                with self.subTest(text):
+                    _, listed, _ = self.run_command("ls", "--project", text)
+                    self.assertEqual(
+                        {one for one in (real, moved, other) if f"  {one[:8]}  " in listed},
+                        expected,
+                    )
+                    _, chosen, err = self.run_command("rm", "--project", text)
+                    self.assertEqual(
+                        set(re.findall(r"^    ([0-9a-f-]{36})$", chosen, re.MULTILINE)), expected
+                    )
+                    self.assertEqual(re.findall(r"[0-9a-f-]{8}-0{4}-[0-9a-f-]{22}", err), left)
+            self.assertIn("no session to delete", self.refused("rm", "--project", str(everything)))

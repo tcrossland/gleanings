@@ -1,5 +1,6 @@
 """Choosing sessions by project and date, the same way in every command that does."""
 
+import os
 import re
 from datetime import date, timedelta
 
@@ -10,17 +11,25 @@ ifnull(s.folder, (SELECT max(o.folder) FROM sessions o WHERE o.project = s.proje
     HAVING count(DISTINCT o.folder) = 1))
 """
 
+
+def fits(places: str) -> str:
+    """A condition that some places have the project in the parameters below, by either of its paths."""
+    return f"""(instr(lower({places}), lower(:project))
+    OR :real <> :project AND instr(lower({places}), lower(:real)))"""
+
+
 # A condition on a row of sessions, named s, to use with the parameters below. What a project is
 # compared with has a line each: its name, the directory that the session was last in, and its folder.
+PLACES = f"""s.project || char(10) || ifnull(s.directory, '') || '/' || char(10)
+    || ifnull({FOLDER}, '') || '/'"""
 CHOSEN = f"""
-instr(lower(s.project || char(10) || ifnull(s.directory, '') || '/' || char(10)
-        || ifnull({FOLDER}, '') || '/'), lower(:project))
+{fits(PLACES)}
     AND s.ended >= :since AND substr(s.ended, 1, 10) <= :until
 """
 
 # Whether a project's folder fits, by name, for each that is known.
-FITTING = """
-SELECT s.project, max(instr(lower(s.project || char(10) || s.folder || '/'), lower(:project)) > 0)
+FITTING = f"""
+SELECT s.project, max({fits("s.project || char(10) || s.folder || '/'")})
 FROM sessions s WHERE s.folder IS NOT NULL GROUP BY s.project
 """
 
@@ -46,17 +55,24 @@ def is_whole(project: str) -> bool:
     return project.startswith("/")
 
 
-def without_slash(project: str) -> str:
-    """A path as it is compared. A shell adds a slash when it completes a folder's name."""
-    return project.rstrip("/")
+def paths(project: str) -> tuple[str, ...]:
+    """The forms of a path to compare: as it was given, and for a whole one where it really is, if that
+    differs, as Claude Code records that. For /tmp/zoo on a Mac, it is /private/tmp/zoo.
+
+    A shell adds a slash when it completes a folder's name.
+    """
+    given = project.rstrip("/")
+    real = os.path.realpath(given) if is_whole(given) else given
+    return (given,) if real == given else (given, real)
 
 
 def parameters(project: str = "", since: date = date.min, until: date = date.max) -> dict[str, str]:
     """What to put in the condition. A whole path fits that folder and those in it, so it has to be at
     the start of a line, and to end where a folder's name does."""
-    text = without_slash(project)
+    forms = [f"\n{path}/" if is_whole(path) else path for path in paths(project)]
     return {
-        "project": f"\n{text}/" if is_whole(text) else text,
+        "project": forms[0],
+        "real": forms[-1],
         "since": since.isoformat(),
         "until": until.isoformat(),
     }

@@ -24,7 +24,7 @@ from gleanings.ids import enough
 from gleanings.listing import counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
-from gleanings.selection import CHOSEN, FITTING, is_whole, parameters, without_slash
+from gleanings.selection import CHOSEN, FITTING, is_whole, parameters, paths
 from gleanings.transcripts import is_transcript
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -209,7 +209,7 @@ def fitting(path: Path, project: str) -> dict[str, bool]:
     """Whether each project whose folder is known fits a path or part of one, by Claude Code's name
     for the project. It fits by the same rule as for ls."""
     with closing(database.open_to_read(path)) as opened:
-        found = opened.execute(FITTING, {"project": parameters(project)["project"]})
+        found = opened.execute(FITTING, parameters(project))
         return {name: bool(fits) for name, fits in found}
 
 
@@ -225,16 +225,16 @@ def in_folders(
     A project that isn't known to fit or not is told by its name, which has "-" for "/". Text such as
     "é" fits none of those, as Claude Code's names have "-" for that too, and it would fit them all.
     """
-    part = as_name(without_slash(project)).lower()
+    parts = [as_name(path).lower() for path in paths(project)]
 
     def fits(name: str) -> bool:
         if name in known:
             return known[name]
-        if is_too_little(part):
+        if is_too_little(parts[0]):
             return False
         if is_whole(project):
-            return f"{name.lower()}-".startswith(f"{part}-")
-        return part in name.lower()
+            return f"{name.lower()}-".startswith(tuple(f"{part}-" for part in parts))
+        return parts[0] in name.lower()
 
     def belonging(paths: Iterable[Path]) -> tuple[Path, ...]:
         return tuple(path for path in paths if path.parent not in roots and fits(path.parent.name))
