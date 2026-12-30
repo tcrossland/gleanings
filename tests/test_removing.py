@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -362,23 +363,147 @@ class RemovingTest(Sandbox):
     def test_asking_about_each(self) -> None:
         self.running()
         before = snapshot(self.source), snapshot(self.archive), snapshot(self.history)
-        for answers in ("n\nno\n", "\n\n", "", "yep\n"):
+        for answers in ("n\nno\n", "\n\n", "yep\nall of them\n", "q\n", "QUIT\n"):
             with self.subTest(answers):
                 code, out = self.answering(answers, OWN, OTHER)
                 self.assertEqual(code, 0)
-                self.assertTrue(out.endswith("Nothing has been deleted.\n"))
+                self.assertTrue(
+                    out.endswith("\nNothing has been deleted: all 2 sessions were kept.\n")
+                )
         self.assertEqual(
             (snapshot(self.source), snapshot(self.archive), snapshot(self.history)), before
         )
-        self.assertEqual(self.answering("n\n", OWN, OWN[:4])[1].count("[y/N]"), 1)
         code, out = self.answering("n\nY\n", OWN, OTHER)
         self.assertEqual(code, 0)
-        self.assertLess(
-            out.index("2 sessions in 1 project: "), out.index(f"Delete {OWN} (2026-01-01, ")
-        )
+        self.assertIn("\nDeleting 1 session and keeping 1, then building", out)
+        self.assertRegex(out, r"\n1 session deleted, \d+ files deleted, ")
         self.assertEqual(self.rows("SELECT id FROM sessions"), [(OWN,)])
         self.assertTrue((self.source / SESSION).exists())
         self.assertFalse(list(self.root.rglob(f"*{OTHER}*")))
+
+    def test_one_session_is_deleted_only_by_yes(self) -> None:
+        self.running()
+        for answer in ("a", "all", "q", "", "n"):
+            with self.subTest(answer):
+                code, out = self.answering(f"{answer}\n", OWN, OWN[:4])
+                self.assertEqual(code, 0)
+                self.assertEqual(out.count(f"Delete {OWN[:8]}? [y/N] "), 1)
+                self.assertTrue(out.endswith("\nNothing has been deleted: the session was kept.\n"))
+        self.assertIn("1 session deleted", self.answering(" YES \n", OWN)[1])
+
+    def test_what_each_answer_chooses(self) -> None:
+        groups = (removing.Group("one", ("a1", "a2", "a3")), removing.Group("two", ("b1", "b2")))
+        for answers, expected in (
+            ("nnnnn", ""),
+            ("yyyyy", "a1 a2 a3 b1 b2"),
+            ("ynyny", "a1 a3 b2"),
+            ("ann", "a1 a2 a3"),
+            ("nann", "a2 a3"),
+            ("nnann", "a3"),
+            ("nnna", "b1 b2"),
+            ("aa", "a1 a2 a3 b1 b2"),
+            ("aq", "a1 a2 a3"),
+            ("q", ""),
+            ("yq", "a1"),
+            ("ynnyq", "a1 b1"),
+            (["", "Y", "yes", "all", "?"], ""),  # which are for whoever asks to make sense of
+        ):
+            left = iter(answers)
+            with self.subTest(answers):
+                self.assertEqual(
+                    removing.agreed(groups, lambda _, left=left: next(left)),
+                    tuple(expected.split()),
+                )
+                self.assertEqual(list(left), [])
+
+    def test_all_stops_at_the_end_of_the_project(self) -> None:
+        first, last = self.zoo()
+        third = OWN.replace("1", "5")
+        self.session(third, "-made-Zoo")  # ends before the others
+        self.harvest()
+        kept = {name: state for name, state in self.files().items() if first not in name}
+        kept = {name: state for name, state in kept.items() if last not in name}
+        code, out = self.answering("n\na\nn\nq\n", third, first, last, OWN, OTHER)
+        self.assertEqual(code, 0)
+        asked = re.findall(r"^Delete (\w{8}) \((\d) of 5\)\? \[y/N/a/q\] ", out, re.MULTILINE)
+        expected = [(third, "1"), (first, "2"), (OWN, "4"), (OTHER, "5")]
+        self.assertEqual(asked, [(id_[:8], at) for id_, at in expected])
+        self.assertIn("\nDeleting 2 sessions and keeping 3, then building", out)
+        self.assertEqual(self.files(), kept)
+
+    def test_quitting_keeps_the_answers_before_it(self) -> None:
+        first, last = self.zoo()
+        self.answering("y\nq\n", first, last, OWN, OTHER)
+        self.assertEqual(
+            self.rows("SELECT id FROM sessions ORDER BY id"), [(OWN,), (OTHER,), (last,)]
+        )
+
+    def test_details_come_just_before_the_question(self) -> None:
+        self.zoo()
+        self.summary(headline="Count \x1b[31m them")
+        self.harvest()
+        out = self.answering("n\n" * 4, "--project", "made")[1]
+        self.assertNotIn("\x1b", out)
+        start, *parts = re.split(r"(?<=\[y/N/a/q\] )", out)
+        shown = [start, *parts[:-1]]
+        ids = [OWN, OTHER, *self.zoo()]
+        self.assertEqual(len(shown), 4)
+        for part, id_ in zip(shown, ids, strict=True):
+            details = f"\n    {id_}\n    {self.history}: 1 file, 11 B\n    {self.source}"
+            self.assertEqual(part.count(details), 1)
+            self.assertTrue(part.splitlines()[-1].startswith(f"Delete {id_[:8]} ("))
+            self.assertFalse([one for one in ids if one != id_ and f"    {one}\n" in part])
+        self.assertIn("\n    2026-01-01  11111111  Count [31m them\n    2026-01-01  2222", start)
+        self.assertIn("\n-made-Zoo: 2 sessions, 18 files, ", shown[2])
+        self.assertIn(f"\n    2026-01-03  {ids[3][:8]}  (no title)\n", shown[2])
+        self.assertNotIn("sessions, ", shown[1] + shown[3])
+        self.assertLess(start.index("Not deleted:"), start.index("y deletes the session"))
+
+    def test_related_sessions_are_named_though_they_are_asked_about(self) -> None:
+        self.running()
+        self.resumed(OTHER, PROJECT, OWN)
+        self.harvest()
+        self.assertNotIn("Text it shares", self.rm(OWN, OTHER)[1])
+        out = self.answering("n\nn\n", OWN, OTHER)[1]
+        self.assertIn(f"Text it shares with these stays in them: {OTHER}\n", out)
+        self.assertIn(f"Text it shares with these stays in them: {OWN}\n", out)
+
+    def test_interrupted_at_a_question_nothing_is_deleted(self) -> None:
+        self.running()
+        before = self.files()
+        for answers in ([], ["y"]):
+            given = [*answers, KeyboardInterrupt]
+            with self.subTest(answers), mock.patch("builtins.input", side_effect=given):
+                code, out, err = self.rm("-i", OWN, OTHER)
+                self.assertEqual((code, err), (130, ""))
+                self.assertTrue(out.endswith("\n\nNothing has been deleted.\n"))
+                self.assertEqual(self.files(), before)
+
+    def test_input_that_ends_keeps_the_rest(self) -> None:
+        self.running()
+        for answers, last, left in (("", OWN, {OWN, OTHER}), ("y\n", OTHER, {OTHER})):
+            with self.subTest(answers), mock.patch("sys.stdin", io.StringIO(answers)):
+                code, _, err = self.rm("-i", OWN, OTHER)
+                self.assertEqual(code, 0)
+                self.assertRegex(
+                    err, rf"\AThe input ended before an answer about {last}, .* -o\.\n\Z"
+                )
+                self.assertEqual({id_ for (id_,) in self.rows("SELECT id FROM sessions")}, left)
+
+    def test_closed_input_or_output_is_refused(self) -> None:
+        before = self.files()
+        for closed in ("<&-", ">&-"):
+            command = [sys.executable, "-m", "gleanings", *self.with_folders("rm", "-i", OWN)]
+            with self.subTest(closed):
+                ran = subprocess.run(
+                    ["/bin/sh", "-c", f'exec "$@" {closed}', "sh", *command],
+                    check=False,
+                    capture_output=True,
+                )
+                self.assertEqual(ran.returncode, 2)
+                self.assertIn(b"-i can't ask anything", ran.stderr)
+                self.assertNotIn(b"Traceback", ran.stderr)
+        self.assertEqual(self.files(), before)
 
     def test_session_opened_while_it_was_asking_is_refused(self) -> None:
         def answer(_: str) -> str:
@@ -398,17 +523,13 @@ class RemovingTest(Sandbox):
         with mock.patch("builtins.input", side_effect=AssertionError):
             self.assertIn("in use", self.refused("rm", "-i", OWN, OTHER))
 
-    def test_question_says_which_session_it_is(self) -> None:
+    def test_asking_without_a_database(self) -> None:
         self.running()
-        self.summary(headline="Count \x1b[31m them")
-        self.harvest()
-        out = self.answering("n\n", OWN)[1]
-        about = f"(2026-01-01, {PROJECT}, Count [31m them)"
-        self.assertIn(f"Delete {OWN} {about}? [y/N] ", out)
-        self.assertNotIn("\x1b", out)
         (self.home / "gleanings.db").unlink()
-        with mock.patch("sys.stdin", io.StringIO("n\n")):
-            self.assertIn(f"Delete {OWN}? [y/N] ", self.rm("-i", OWN)[1])
+        with mock.patch("sys.stdin", io.StringIO("n\nn\n")):
+            out = self.rm("-i", OWN, OTHER)[1]
+        self.assertIn(f"\nnot in the database: 2 sessions, 18 files, 2.0 kB\n    {OWN}\n", out)
+        self.assertIn(f"\n{OTHER}\n    {self.history}: 1 file", out)
 
     def zoo(self) -> tuple[str, str]:
         """Add two sessions of a project, the first to end being the last by id."""
@@ -455,8 +576,10 @@ class RemovingTest(Sandbox):
         first, last = self.zoo()
         code, out = self.answering("n\ny\n", "--project", "zoo")
         self.assertEqual(code, 0)
-        self.assertLess(out.index(f"Delete {first} (2026-01-02, "), out.index(f"Delete {last} ("))
-        self.assertEqual(out.count("[y/N]"), 2)
+        self.assertLess(
+            out.index(f"Delete {first[:8]} (1 of 2)"), out.index(f"Delete {last[:8]} (")
+        )
+        self.assertEqual(out.count("[y/N/a/q] "), 2)
         self.assertEqual(
             self.rows("SELECT id FROM sessions ORDER BY id"), [(OWN,), (OTHER,), (first,)]
         )
@@ -596,19 +719,15 @@ class RemovingTest(Sandbox):
         with mock.patch("sys.stdin", io.StringIO("n\nn\n")):
             code, out, _ = self.rm("-i", "--project", "zoo")
         self.assertEqual(code, 1)
-        self.assertTrue(out.endswith("Nothing has been deleted.\n"))
+        self.assertTrue(out.endswith("Nothing has been deleted: all 2 sessions were kept.\n"))
 
-    def test_question_labels_the_project_as_ls_does(self) -> None:
+    def test_a_worktree_is_listed_with_its_project(self) -> None:
         self.running()
-        worktree = OWN.replace("1", "3")
+        worktree, main = (OWN.replace("1", n) for n in "34")
         self.session(worktree, "-made-up--claude-worktrees-x")
-        self.session(OWN.replace("1", "4"), "-made-up")  # whose folder can be told
+        self.session(main, "-made-up")  # whose folder can be told
         self.harvest()
-        labels = {
-            line.split()[1]: line.split()[4] for line in self.run_command("ls")[1].splitlines()
-        }
-        self.assertEqual(labels[worktree[:8]], "up")
-        self.assertIn(f"Delete {worktree} (2026-01-01, up, ", self.answering("n\n", worktree)[1])
+        self.assertIn("/made/up: 2 sessions, ", self.rm(worktree, main)[1])
 
     def test_sessions_of_a_project_without_files_are_named(self) -> None:
         self.running()

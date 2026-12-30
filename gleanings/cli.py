@@ -29,13 +29,12 @@ from pathlib import Path
 
 import gleanings
 from gleanings import archive, as_json, claude, database, digest, removing
-from gleanings.ids import FEWEST, fitting, starting
+from gleanings.ids import FEWEST, enough, fitting, starting
 from gleanings.listing import (
     Listing,
     counted,
     describe_all,
     describe_briefly,
-    label,
     list_summaries,
     totals,
 )
@@ -83,6 +82,14 @@ NOT_LOADED = (
     "may be only leftovers, or may have a transcript that harvest couldn't read or put under another "
     "session, so look at their files before you delete them by id"
 )
+ONLY_YES = {"y": "y", "yes": "y"}
+ANSWERS = ONLY_YES | {"a": "a", "all": "a", "q": "q", "quit": "q"}
+HOW_TO_ANSWER = (
+    "y deletes the session, and Enter keeps it. a deletes it and the rest of its project. q keeps it "
+    "and\nall that follow. Nothing is deleted until the questions end. Ctrl-C ends them, and deletes "
+    "nothing."
+)
+INTERRUPTED = 130  # the exit code that a shell gives a command that Ctrl-C stopped
 UNREAD_DATABASE = "not known, as the database can't be read."
 
 
@@ -543,19 +550,36 @@ def nothing_unread() -> Iterator[None]:
         raise Refused(f"can't read {error.filename}: {error.strerror}") from error
 
 
-def agreed(known: Mapping[str, removing.Known | None]) -> tuple[str, ...]:
-    """Those of some sessions that the user says to delete, asked about one at a time."""
+def ask_about(session: str, question: str, details: str, letters: Mapping[str, str]) -> str:
+    """Show a session, ask about it, and return the letter that the answer stands for, if any."""
+    print(f"\n{details}")
+    try:
+        return letters.get(input(question).strip().lower(), "")
+    except EOFError:  # nobody is there to say yes
+        print()
+        print(
+            f"The input ended before an answer about {session}, so it is kept, and so are any after "
+            "it. If this was run by xargs, give that -o.",
+            file=sys.stderr,
+        )
+        return "q"
 
-    def ask(session: str, about: removing.Known | None) -> bool:
-        which = f" ({about.day}, {label(about.project)}, {about.names[0]})" if about else ""
-        try:
-            answer = input(visible(f"Delete {session}{which}? [y/N] "))
-            return answer.strip().lower() in ("y", "yes")
-        except EOFError:  # nobody is there to say yes
-            print()
-            return False
 
-    return tuple(session for session, about in known.items() if ask(session, about))
+def agreed(known: Mapping[str, removing.Known | None], details: Mapping[str, str]) -> Sequence[str]:
+    """Those of some sessions that the user says to delete, asked about one at a time, by project."""
+    groups, shown = removing.by_project(known), enough(known)
+    order = [session for group in groups for session in group.sessions]
+    letters = ANSWERS if len(order) > 1 else ONLY_YES
+    if len(order) > 1:
+        print(f"\n{HOW_TO_ANSWER}")
+
+    def ask(session: str) -> str:
+        at = f" ({order.index(session) + 1} of {len(order)})" if len(order) > 1 else ""
+        choices = "[y/N/a/q]" if len(order) > 1 else "[y/N]"
+        question = visible(f"Delete {session[:shown]}{at}? {choices} ")
+        return ask_about(session, question, details[session], letters)
+
+    return removing.agreed(groups, ask)
 
 
 def beside(source: Path) -> Path:
@@ -645,11 +669,14 @@ def pick_project(
 
 
 def refuse_unless_told_which(options: argparse.Namespace) -> None:
-    """Refuse rm unless it was given either ids or enough of a project's path."""
+    """Refuse rm unless it was given either ids or enough of a project's path, and can ask if it is
+    to."""
     if options.project is None and not options.sessions:
         raise Refused("say which sessions: give their ids, or --project")
     if options.project is not None and options.sessions:
         raise Refused("give either ids or --project, not both")
+    if options.interactive and (sys.stdin is None or sys.stdout is None):
+        raise Refused("-i can't ask anything, as its input or output is closed")
     if options.project is not None and removing.is_too_little(options.project):
         raise Refused(
             f"--project '{options.project}' has no letter or digit in it, so it could fit any project"
@@ -672,12 +699,11 @@ def run_rm(options: argparse.Namespace) -> int:
         found = removing.only(every, chosen)
         missing = copies if has_none(copies) else None
         known = recall(path, chosen)
-        described = "\n\n".join(
-            (
-                removing.describe_projects(found, known),
-                removing.describe_whole(found, known, others, missing),
-            )
-        )
+        whole = removing.describe_whole(found, known, others, missing)
+        if options.interactive:
+            described, details = whole, removing.questions(found, known)
+        else:
+            described = f"{removing.describe_projects(found, known)}\n\n{whole}"
     for line in (*found.skipped, *left):
         print(visible(line), file=sys.stderr)
     incomplete = 1 if found.skipped or left else 0
@@ -687,11 +713,18 @@ def run_rm(options: argparse.Namespace) -> int:
             "about each session."
         )
         return incomplete
-    print(described, end="\n\n", flush=True)
+    print(described, flush=True)
     refuse_if_running(chosen, others)
-    if options.interactive and not (chosen := agreed(known)):
-        print("Nothing has been deleted.")
-        return incomplete
+    if options.interactive:
+        try:
+            chosen = agreed(known, details)
+        except KeyboardInterrupt:
+            print("\n\nNothing has been deleted.")
+            return INTERRUPTED
+        if not chosen:
+            kept = "the session was" if len(known) == 1 else f"all {len(known)} sessions were"
+            print(f"\nNothing has been deleted: {kept} kept.")
+            return incomplete
     os.umask(0o077)  # as in harvest
     summarising = "summarise is running, and could store or send a summary. Try again after it"
     alone = locked(options.home, SUMMARISING, fcntl.LOCK_EX, summarising)
@@ -700,7 +733,9 @@ def run_rm(options: argparse.Namespace) -> int:
             refuse_if_away(options.home)
             found = removing.only(removing.look(options.source, others, copies), chosen)
         refuse_if_running(chosen, others)  # asked again, as one may have been opened since
-        print("Deleting, then building the database again.", flush=True)
+        number = counted(len(chosen), "session", "sessions")
+        kept = f" and keeping {len(known) - len(chosen)}" if options.interactive else ""
+        print(f"\nDeleting {number}{kept}, then building the database again.", flush=True)
         return report(removing.remove(found, chosen, copies, path)) or incomplete
 
 

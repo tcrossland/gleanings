@@ -31,6 +31,9 @@ that `ls` shows what would go. It refuses text without a letter or digit, such a
 other text can still fit more than one project. It names any session that it leaves out though it has files in a folder
 that fits. Everything above holds for these sessions too.
 
+Amended 2026-12-30: an answer of `a` to `-i` deletes the session asked about and the rest of its project, which are
+listed above the project's first question. Nothing is deleted until the questions end, so Ctrl-C at one deletes nothing.
+
 ## Consequences
 
 - One command removes a session's transcript, its copies and its file history. Other traces stay, such as plans, prompts

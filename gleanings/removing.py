@@ -10,12 +10,13 @@ import shutil
 import sqlite3
 import stat
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
 from gleanings import database
+from gleanings.ids import enough
 from gleanings.listing import as_name, counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
@@ -257,6 +258,24 @@ def by_project(known: Mapping[str, Known | None]) -> tuple[Group, ...]:
     return tuple(Group(project, tuple(those)) for project, those in groups.items())
 
 
+def agreed(groups: Iterable[Group], ask: Callable[[str], str]) -> tuple[str, ...]:
+    """The sessions to delete, given a function that asks about one and returns the answer: "y" for
+    that one, "a" for it and the rest of its group, or "q" for none from there on. Any other answer
+    keeps it."""
+    chosen: tuple[str, ...] = ()
+    for group in groups:
+        for at, session in enumerate(group.sessions):
+            answer = ask(session)
+            if answer == "q":
+                return chosen
+            if answer == "a":
+                chosen += group.sessions[at:]
+                break
+            if answer == "y":
+                chosen += (session,)
+    return chosen
+
+
 def shared_by(
     group: Group, known: Mapping[str, Known | None], going: Collection[str]
 ) -> tuple[str, ...]:
@@ -288,11 +307,15 @@ def describe_one(
     )
 
 
-def describe_group(group: Group, named: Named, shared: Sequence[str]) -> str:
-    """The heading above a project's sessions."""
+def describe_group(
+    group: Group, named: Named, shared: Sequence[str], brief: Sequence[str] = ()
+) -> str:
+    """The heading above a project's sessions, with a line for each if those are given."""
     number = counted(len(group.sessions), "session", "sessions")
     heading = f"{shorten(group.project)}: {number}, {files_in(every(only(named, group.sessions)))}"
-    return "\n    ".join((heading, *([describe_related(shared, "they share")] if shared else [])))
+    return "\n    ".join(
+        (heading, *brief, *([describe_related(shared, "they share")] if shared else []))
+    )
 
 
 def describe_projects(named: Named, known: Mapping[str, Known | None]) -> str:
@@ -306,6 +329,31 @@ def describe_projects(named: Named, known: Mapping[str, Known | None]) -> str:
             yield describe_one(session, named, about, () if shared else related_left(about, known))
 
     return printable(block for group in by_project(known) for block in described(group))
+
+
+def questions(named: Named, known: Mapping[str, Known | None]) -> dict[str, str]:
+    """What to show before asking about each session, by project. The first of a project's comes with
+    the heading, which lists them all if there are several, for whoever answers for all at once."""
+    groups, shown = by_project(known), enough(known)
+
+    def brief(session: str) -> str:
+        about = known[session]
+        return "  ".join((about.day, session[:shown], about.names[0]) if about else (session,))
+
+    def described(group: Group) -> Iterator[tuple[str, str]]:
+        # Related sessions are named even if they are asked about too, as they may be kept.
+        shared, several = shared_by(group, known, ()), len(group.sessions) > 1
+        lines = [brief(session) for session in group.sessions] if several else []
+        for session in group.sessions:
+            about = known[session]
+            one = describe_one(session, named, about, () if shared else related_left(about, ()))
+            first = session == group.sessions[0]
+            yield (
+                session,
+                printable((*([describe_group(group, named, shared, lines)] if first else []), one)),
+            )
+
+    return dict(pair for group in groups for pair in described(group))
 
 
 def describe_whole(

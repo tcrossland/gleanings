@@ -269,8 +269,21 @@ give several ids. To go ahead, add one of these:
 
 | Option | What it does |
 | --- | --- |
-| `-i`, `--interactive` | Asks about each session. Any answer but `y` or `yes` keeps it |
+| `-i`, `--interactive` | Asks about each session, by project |
 | `-f`, `--yes` | Deletes them all without asking |
+
+With `-i`, each session's details come just before its question, and a project's sessions are listed before the first of
+them. These are the answers, in capitals or not:
+
+| Answer | What it does |
+| --- | --- |
+| `y`, `yes` | Deletes the session |
+| `a`, `all` | Deletes it, and the rest of its project without asking |
+| `q`, `quit` | Keeps it and all that follow. What you said yes to before still goes |
+| anything else, or just Enter | Keeps it |
+
+Nothing is deleted until the questions end. Ctrl-C at a question deletes nothing at all, whatever you answered before. A
+single session is deleted only by `y` or `yes`.
 
 To choose a project's sessions, give `--project` instead of ids:
 
