@@ -4,6 +4,8 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 
 - `rm` deletes sessions for good, from the archive and from Claude Code's own folder. It only lists them without `--yes`, `-f` or `-i`.
@@ -46,5 +48,6 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 - Each new summary has a headline, which `list`, `search` and `summarise` show above the session's title.
 - `gleanings` is licensed under the Apache License 2.0.
 
+[0.3.0]: https://github.com/tcrossland/gleanings/releases/tag/v0.3.0
 [0.2.0]: https://github.com/tcrossland/gleanings/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tcrossland/gleanings/releases/tag/v0.1.0

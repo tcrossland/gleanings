@@ -1,6 +1,6 @@
 [project]
 name = "gleanings"
-version = "0.2.0"
+version = "0.3.0"
 description = "Keep Claude Code sessions after their transcripts expire."
 readme = "README.md"
 license = "Apache-2.0"
