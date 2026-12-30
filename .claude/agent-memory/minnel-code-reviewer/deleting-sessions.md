@@ -38,6 +38,13 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   missing from `sessions` too. Two real transcripts were of the second kind. "Not in the database" never proves
   "empty". Also, `as_name` turns "é" into "-", which fits every folder, so `is_too_little` has to test that form.
 
+- **An answer for many hides what a question shows** (2026-12-30, 31e1df3..6261c13). `rm -i` names the sessions that
+  keep shared text in `removing.questions`, beside each question. Answering `a` skips the rest of a project's
+  questions, and its list gave only day, id and name, so a fork elsewhere that kept the text was never named, though
+  `--yes` names it. Compare what `-i` with `a`, `--yes` and the bare list each say of the same sessions. Also from
+  there: sessions of `my.zoo` and `my-zoo` are one project to `by_project`; none were so in the real database.
+  Untested then: `enough(known)` in both places, and `beside` left empty when the heading names the sessions.
+
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
 **How to apply:** probe with `RemovingTest` in `tests/test_removing.py` as a base class in a scratch copy.
