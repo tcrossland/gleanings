@@ -307,11 +307,20 @@ To delete those as well, give their ids.
 
 If the text has no letter from A to Z and no digit, as with `é`, `rm` can't tell which folders fit, and names none.
 
-To choose in any other way, pass on the ids that `ls` prints. With `-i`, `xargs` needs `-o`, or there is nobody to ask:
+To choose sessions by the day they ended, give `--since`, `--until` or both, alone or with `--project`:
 
 ```bash
-gleanings ls --until 2026-01-31 | awk '{print $2}' | xargs -o gleanings rm -i
+gleanings rm -i --until 4w
 ```
+
+The days work as they do in `ls`, and are in UTC. `rm` prints those it used, as `4w` stands for another day tomorrow. A
+range can take in most of your sessions, so read the list before you use `--yes`. Sessions that aren't in the database
+are left out, as the day they ended isn't known. Without `--project`, `rm` only says how many there are.
+
+Run `harvest` before you use `--until`. `rm` leaves out any session that has gone on since the last one, as it may have
+ended later than the database says. It names those, and exits with 1.
+
+To choose in any other way, pass on ids. If they come from `xargs`, `-i` needs its `-o`, or there is nobody to ask.
 
 **There is no undo.** `rm` deletes a session's transcript, subagents and saved tool output from `~/.claude/projects`, and
 the copies of files that it edited from `~/.claude/file-history`. It deletes the archive's copies and the summary too,
@@ -336,8 +345,9 @@ Some traces stay:
   `search` may still find that. `rm` names the sessions it knows of, and says afterwards if the database still has
   messages of the one you deleted, or still lists it, with its title. To be rid of those, delete the other sessions too.
 
-If `rm` is cut off, or says that not everything was deleted, run it again. With `--project`, run `harvest` first, as the
-database may have gone. If `rm` then finds no files of the session, run `harvest`, which builds the database again.
+If `rm` is cut off, or says that not everything was deleted, run it again. With `--project`, `--since` or `--until`, run
+`harvest` first, as the database may have gone. If `rm` then finds no files of the session, run `harvest`, which builds
+the database again.
 
 ## Query the database
 

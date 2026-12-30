@@ -7,6 +7,7 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 ### Added
 
 - `rm --project` deletes the sessions that `ls --project` lists, instead of some given by id.
+- `rm --since` and `--until` delete the sessions that ended on those days, alone or with `--project`.
 
 ### Changed
 

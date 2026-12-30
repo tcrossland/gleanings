@@ -82,6 +82,14 @@ NOT_LOADED = (
     "may be only leftovers, or may have a transcript that harvest couldn't read or put under another "
     "session, so look at their files before you delete them by id"
 )
+CHANGED = (
+    "left out, as their transcripts are new or have changed since the last harvest, so they may have "
+    "ended after the day given: {}. Run harvest first"
+)
+NO_DAY = (
+    "other session has files but isn't in the database, so the day it ended isn't known",
+    "other sessions have files but aren't in the database, so the day they ended isn't known",
+)
 YES, ALL, QUIT = {"y": "y", "yes": "y"}, {"a": "a", "all": "a"}, {"q": "q", "quit": "q"}
 ONLY_YES, NOT_ALL = ("[y/N]", YES), ("[y/N/q]", YES | QUIT)
 ANSWERS = ("[y/N/a/q]", YES | ALL | QUIT)
@@ -650,36 +658,82 @@ def pick_ids(given: Sequence[str], ids: Collection[str], loaded: Collection[str]
     return chosen
 
 
-def pick_project(
-    project: str, path: Path, every: removing.Named, roots: Collection[Path]
-) -> tuple[Sequence[str], tuple[str, ...]]:
-    """The sessions that match part of a project's path and have files, and a line about those that
-    seem to belong to it but aren't among them."""
+def is_dated(options: argparse.Namespace) -> bool:
+    """Whether --since or --until leaves out any day."""
+    return (options.since, options.until) != (date.min, date.max)
+
+
+def describe_choice(options: argparse.Namespace) -> str:
+    """The options that choose sessions, as they could be typed, with whole dates."""
+    parts = (
+        *([f"--project {options.project}"] if options.project is not None else []),
+        *([f"--since {options.since}"] if options.since != date.min else []),
+        *([f"--until {options.until}"] if options.until != date.max else []),
+    )
+    return " ".join(parts)
+
+
+def describe_days(since: date, until: date) -> str:
+    """The days that sessions are chosen by, as 4w stands for another day tomorrow."""
+    if since == until:
+        days = f"on {since}"
+    elif since == date.min:
+        days = f"on {until} or before"
+    elif until == date.max:
+        days = f"on {since} or after"
+    else:
+        days = f"from {since} to {until}"
+    return f"Sessions that ended {days}, in UTC."
+
+
+def pick_matching(
+    options: argparse.Namespace, path: Path, every: removing.Named, copies: Path
+) -> tuple[Sequence[str], tuple[str, ...], tuple[str, ...]]:
+    """The sessions that match part of a project's path, some days or both, and have files. Then a
+    line about those that seem to belong to the project but aren't among them, and one that counts
+    those that may have ended on such a day."""
+    project, days, choice = (
+        options.project,
+        (options.since, options.until),
+        describe_choice(options),
+    )
     try:
-        listed, loaded = removing.matching(path, project), removing.known_ids(path)
+        listed, loaded = removing.matching(path, project or "", *days), removing.known_ids(path)
+        ended_then = removing.matching(path, "", *days)
     except (database.Unusable, sqlite3.Error) as error:
-        raise Refused(f"can't tell which sessions match --project: {error}") from error
+        raise Refused(f"can't tell which sessions match {choice}: {error}") from error
     ids = removing.sessions(every)
     without = [session for session in listed if session not in ids]
-    others = sorted(removing.in_folders(every, project, roots).difference(listed))
+    roots = (options.source, copies)
+    in_folders = () if project is None else removing.in_folders(every, project, roots)
+    others = sorted(set(in_folders).difference(listed))
+    # Only --until needs this, as a session can't have ended earlier than the database says.
+    until = options.until != date.max
+    late = removing.unharvested(every, *roots).intersection(listed) if until else frozenset()
     reasons = (
         (f"left out: {NO_FILES}", without),
-        (NOT_LISTED, [session for session in others if session in loaded]),
+        (CHANGED, sorted(late)),
+        (NOT_LISTED, [session for session in others if session in ended_then]),
         (NOT_LOADED, [session for session in others if session not in loaded]),
     )
     left = tuple(reason.format(", ".join(those)) for reason, those in reasons if those)
-    if not (chosen := tuple(session for session in listed if session in ids)):
-        raise Refused(". ".join((f"no session to delete matches --project {project}", *left)))
-    return chosen, left
+    # Without a project, these can be many, and nothing says that they were meant.
+    unknown = len(ids - loaded) if project is None else 0
+    noted = (counted(unknown, *NO_DAY),) if unknown else ()
+    if not (chosen := tuple(session for session in listed if session in ids - late)):
+        raise Refused(". ".join((f"no session to delete matches {choice}", *left, *noted)))
+    return chosen, left, noted
 
 
 def refuse_unless_told_which(options: argparse.Namespace) -> None:
-    """Refuse rm unless it was given either ids or enough of a project's path, and can ask if it is
-    to."""
-    if options.project is None and not options.sessions:
-        raise Refused("say which sessions: give their ids, or --project")
-    if options.project is not None and options.sessions:
-        raise Refused("give either ids or --project, not both")
+    """Refuse rm unless it was given either ids, or enough of a project's path or some days, and can
+    ask if it is to."""
+    chosen(options)  # which refuses days in the wrong order
+    matched = options.project is not None or is_dated(options)
+    if not matched and not options.sessions:
+        raise Refused("say which sessions: give their ids, --project, --since or --until")
+    if matched and options.sessions:
+        raise Refused("give either ids, or --project, --since and --until, not both")
     if options.interactive and (sys.stdin is None or sys.stdout is None):
         raise Refused("-i can't ask anything, as its input or output is closed")
     if options.project is not None and removing.is_too_little(options.project):
@@ -696,20 +750,22 @@ def run_rm(options: argparse.Namespace) -> int:
     with nothing_unread():
         refuse_if_away(options.home)
         every = removing.look(options.source, others, copies)
-        if options.project is None:
+        if options.sessions:
             ids = removing.sessions(every)
-            chosen, left = pick_ids(options.sessions, ids, ids_in(path)), ()
+            chosen, left, noted = pick_ids(options.sessions, ids, ids_in(path)), (), ()
         else:
-            chosen, left = pick_project(options.project, path, every, (options.source, copies))
+            chosen, left, noted = pick_matching(options, path, every, copies)
         found = removing.only(every, chosen)
         missing = copies if has_none(copies) else None
         known = recall(path, chosen)
         whole = removing.describe_whole(found, known, others, missing)
+        if is_dated(options):
+            whole = f"{describe_days(options.since, options.until)}\n{whole}"
         if options.interactive:
             described, details = whole, removing.questions(found, known)
         else:
             described = f"{removing.describe_projects(found, known)}\n\n{whole}"
-    for line in (*found.skipped, *left):
+    for line in (*found.skipped, *left, *noted):
         print(visible(line), file=sys.stderr)
     incomplete = 1 if found.skipped or left else 0
     if not (options.yes or options.interactive):
@@ -866,7 +922,8 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     )
     remover.add_argument(
         "--project",
-        help="instead of ids, part of the project folder's path: the sessions that ls lists for it",
+        help="instead of ids, part of the project folder's path: the sessions that ls lists for it, "
+        "and for --since and --until, which can also be given alone",
     )
     consent = remover.add_mutually_exclusive_group()
     consent.add_argument(
@@ -893,6 +950,7 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         )
     for command in (finder, writer, lister):
         command.add_argument("--project", default="", help="part of the project folder's path")
+    for command in (finder, writer, lister, remover):
         command.add_argument(
             "--since",
             type=day,

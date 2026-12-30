@@ -683,9 +683,20 @@ class RemovingTest(Sandbox):
 
     def test_projects_that_are_refused(self) -> None:
         for arguments, expected in (
-            ((), "say which sessions: give their ids, or --project"),
-            (("--project", "zoo", OWN), "either ids or --project, not both"),
-            (("--project", "", OWN), "either ids or --project, not both"),
+            ((), "say which sessions: give their ids, --project, --since or --until"),
+            (("--project", "zoo", OWN), "either ids, or --project, --since and --until, not both"),
+            (("--project", "", OWN), "either ids, or --project, --since and --until, not both"),
+            (("--since", "2026-01-01", OWN), "either ids, or --project, --since and"),
+            (("--until", "2026-01-01", OWN), "either ids, or --project, --since and"),
+            (("--since", "0001-01-01", "--until", "9999-12-31"), "say which sessions: "),
+            (("--since", "2026-01-02", "--until", "2026-01-01"), "is later than --until"),
+            (("--project", "", "--until", "2026-01-01"), "--project '' has no letter or digit"),
+            (("--until", "2025-12-31"), "no session to delete matches --until 2025-12-31"),
+            (
+                ("--project", "aquarium", "--since", "2026-01-01"),
+                "no session to delete matches --project aquarium --since 2026-01-01",
+            ),
+            (("--until", "2026-01-01"), f"in use, so nothing was deleted: {OTHER}. "),
             (("--project", ""), "--project '' has no letter or digit in it"),
             *(
                 ((f"--project={part}",), "has no letter or digit in it")
@@ -704,6 +715,8 @@ class RemovingTest(Sandbox):
             with self.subTest(contents):
                 said = self.refused("rm", "--project", "project", "--yes")
                 self.assertIn("can't tell which sessions match --project", said)
+                said = self.refused("rm", "--until", "2026-01-01", "--yes")
+                self.assertIn("can't tell which sessions match --until 2026-01-01: ", said)
                 self.assertEqual(self.files(), before)
             (self.home / "gleanings.db").touch()
 
@@ -797,6 +810,143 @@ class RemovingTest(Sandbox):
         err = self.rm("--project", "zoo")[2]
         self.assertIn(f"doesn't have them: {unreadable}, {under_another}. ", err)
         self.assertIn("couldn't read or put under another session, so look at their files", err)
+
+    def test_only_the_sessions_that_ended_on_the_days_given_go(self) -> None:
+        first, last = self.zoo()  # which ended on the second and the third
+        self.running()
+        for arguments, expected, days in (
+            (("--until", "2026-01-01"), {OWN, OTHER}, "on 2026-01-01 or before"),
+            (("--since", "2026-01-02"), {first, last}, "on 2026-01-02 or after"),
+            (("--since", "2026-01-02", "--until", "2026-01-02"), {first}, "on 2026-01-02"),
+            (
+                ("--since", "2026-01-01", "--until", "2026-01-02"),
+                {OWN, OTHER, first},
+                "from 2026-01-01 to 2026-01-02",
+            ),
+            (("--project", "zoo", "--until", "2026-01-02"), {first}, "on 2026-01-02 or before"),
+            (
+                ("--project", "zoo", "--since", "2026-01-01"),
+                {first, last},
+                "on 2026-01-01 or after",
+            ),
+        ):
+            with self.subTest(arguments):
+                self.zoo()
+                self.session(OWN)
+                self.session(OTHER)
+                self.harvest()
+                before = self.files()
+                code, out, err = self.rm(*arguments)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(
+                    set(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE)), expected
+                )
+                self.assertIn(f"\n\nSessions that ended {days}, in UTC.\n{len(expected)} sess", out)
+                self.assertEqual(self.files(), before)
+                self.assertIn(f"Sessions that ended {days}, in UTC.\n", self.removed(*arguments))
+                kept = {
+                    name: at for name, at in before.items() if not any(map(name.count, expected))
+                }
+                self.assertEqual(self.files(), kept)
+        self.assertNotIn("Sessions that ended", self.rm(OWN)[1])
+
+    def test_asking_about_sessions_that_ended_on_the_days_given(self) -> None:
+        first, last = self.zoo()
+        code, out = self.answering("a\n", "--since", "2026-01-02")
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            out.startswith("Sessions that ended on 2026-01-02 or after, in UTC.\n2 sess")
+        )
+        self.assertEqual(self.rows("SELECT id FROM sessions ORDER BY id"), [(OWN,), (OTHER,)])
+        self.assertFalse([one for one in (first, last) if list(self.root.rglob(f"*{one}*"))])
+
+    def test_sessions_without_a_known_day_are_counted_and_left(self) -> None:
+        self.running()
+        new, history = (OWN.replace("1", n) for n in "56")
+        self.session(new, "-made-zoo")  # not harvested
+        code, _, err = self.rm("--until", "2026-01-01")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            err,
+            "1 other session has files but isn't in the database, so the day it ended isn't known\n",
+        )
+        (self.history / history).mkdir()
+        kept = {
+            name: at for name, at in self.files().items() if OWN not in name and OTHER not in name
+        }
+        code, _, err = self.rm("--until", "2026-01-01", "--yes")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            err,
+            "2 other sessions have files but aren't in the database, so the day they ended isn't "
+            "known\n",
+        )
+        self.assertEqual(self.files(), kept)
+        self.assertTrue((self.history / history).exists())
+        said = self.refused("rm", "--until", "2026-01-01")
+        self.assertIn("matches --until 2026-01-01. 2 other sessions have files", said)
+
+    def test_sessions_that_have_gone_on_since_the_last_harvest_are_left(self) -> None:
+        first, last = self.zoo()
+        self.running()
+        more = record("user", "more", "still here", sessionId=OWN, timestamp="2026-01-09T00:00:00Z")
+        with (self.source / SESSION).open("ab") as transcript:
+            transcript.write(json.dumps(more).encode() + b"\n")
+        moved = record("user", "moved", "hi", sessionId=first, timestamp="2026-01-09T00:00:00Z")
+        self.transcript(moved, name=f"-made-elsewhere/{first}.jsonl")  # which has no copy
+        before = self.files()
+        said = (
+            "left out, as their transcripts are new or have changed since the last harvest, so they "
+            f"may have ended after the day given: {OWN}, {first}. Run harvest first\n"
+        )
+        code, out, err = self.rm("--until", "2026-01-03", "--yes")
+        self.assertEqual((code, err), (1, said))
+        self.assertIn("\n2 sessions deleted, ", out)
+        kept = {name: at for name, at in before.items() if OTHER not in name and last not in name}
+        self.assertEqual(self.files(), kept)
+        said = self.refused("rm", "--until", "2026-01-03", "--project", "project", "--yes")
+        self.assertIn(f"day given: {OWN}. Run harvest first", said)
+        self.assertEqual(self.rm("--since", "2026-01-01")[0], 0)  # it can't have ended before
+        self.assertEqual(self.rm("--project", "project")[0], 0)
+        self.harvest()
+        self.assertIn("no session to delete", self.refused("rm", "--until", "2026-01-03"))
+        self.assertIn(OWN, self.rm("--until", "2026-01-09")[1])
+
+    def test_sessions_of_a_project_that_ended_on_other_days_are_not_named(self) -> None:
+        lost = OWN.replace("1", "7")
+        found, early, late = (OWN.replace("1", n) for n in "568")
+        for id_, folder, day in (
+            (found, "/made/zoo", "02"),
+            (early, "/elsewhere", "02"),
+            (late, "/elsewhere", "03"),
+        ):
+            at = f"2026-01-{day}T00:00:00Z"
+            said = record("user", f"at-{id_}", "hi", sessionId=id_, cwd=folder, timestamp=at)
+            self.transcript(said, name=f"-made-zoo/{id_}.jsonl")
+        self.harvest()
+        days = ("--since", "2026-01-02", "--until", "2026-01-02")
+        code, out, err = self.rm("--project", "/made/zoo", *days)
+        self.assertEqual(code, 1)
+        self.assertEqual(re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE), [found])
+        self.assertIn("as ls doesn't list them for this --project, ", err)
+        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [early])
+        self.session(lost, "-made-zoo")  # not harvested, so its day isn't known
+        err = self.rm("--project", "/made/zoo", *days)[2]
+        self.assertEqual(re.findall(r"[0-9a-f-]{36}", err), [early, lost])
+        self.assertNotIn("the day", err)  # as it was named
+
+    def test_days_that_were_cut_off_can_be_finished_after_a_harvest(self) -> None:
+        self.running()
+        self.zoo()
+        with (
+            mock.patch("gleanings.removing.delete", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.rm("--since", "2026-01-02", "--yes")
+        self.assertIn("can't tell which", self.refused("rm", "--since", "2026-01-02", "--yes"))
+        self.harvest()
+        self.removed("--since", "2026-01-02")
+        self.assertEqual(self.rows("SELECT id FROM sessions ORDER BY id"), [(OWN,), (OTHER,)])
 
     def test_text_that_fits_every_folder_once_it_is_a_name_accuses_none(self) -> None:
         self.running()

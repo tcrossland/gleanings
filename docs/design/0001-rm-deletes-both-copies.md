@@ -34,6 +34,12 @@ that fits. Everything above holds for these sessions too.
 Amended 2026-12-30: an answer of `a` to `-i` deletes the session asked about and the rest of its project, which are
 listed above the project's first question. Nothing is deleted until the questions end, so Ctrl-C at one deletes nothing.
 
+Amended 2026-12-30: `--since` and `--until` can choose the sessions too, alone or with `--project`, by the day they
+ended. They are those that `ls` lists for the same options, and `rm` prints the days. It can't tell the day of a session
+that the database lacks. With a project it names those in a folder that fits. Without one it only counts them, as they
+can be many, and nothing says that they were meant. With `--until`, it leaves out any session whose transcript has
+changed since the last `harvest`, as it may have ended later than the database says.
+
 ## Consequences
 
 - One command removes a session's transcript, its copies and its file history. Other traces stay, such as plans, prompts

@@ -82,6 +82,11 @@ class ChoosingTest(Sandbox):
         _, out, _ = self.run_command("search", "walruses", *arguments)
         return {id_ for id_ in ENDS if id_ in out}
 
+    def deleted(self, *arguments: str) -> set[str]:
+        """The sessions that rm would delete."""
+        _, out, _ = self.run_command("rm", *arguments)
+        return {id_ for id_ in ENDS if f"    {id_}\n" in out}
+
     def test_commands_choose_the_same_sessions(self) -> None:
         for arguments, expected in (
             (("--since", "2026-01-10"), {NIGHT, LAST}),
@@ -97,8 +102,10 @@ class ChoosingTest(Sandbox):
                 _, out, _ = self.run_command("summarise", *arguments)
                 if expected:
                     self.assertIn(f"text of {len(expected)} session(s)", out)
+                    self.assertEqual(self.deleted(*arguments), expected)
                 else:
                     self.assertEqual(out, "nothing done\n")
+                    self.assertIn("no session to delete", self.refused("rm", *arguments))
 
     def test_date_printed_is_the_day_a_session_ended(self) -> None:
         self.summary(NIGHT)
@@ -119,10 +126,11 @@ class ChoosingTest(Sandbox):
         with mock.patch("gleanings.cli.datetime", clock):
             self.assertEqual(self.listed("--since", "1w"), {NIGHT, LAST})
             self.assertEqual(self.listed("--until", "7d"), {FIRST, NIGHT})
+            self.assertEqual(self.deleted("--until", "7d"), {FIRST, NIGHT})
         clock.now.assert_called_with(UTC)
 
     def test_dates_that_are_refused(self) -> None:
-        for command in (("ls",), ("search", "walruses"), ("summarise",)):
+        for command in (("ls",), ("search", "walruses"), ("summarise",), ("rm",)):
             for option in ("--since", "--until"):
                 with self.subTest(command=command, option=option):
                     err = self.refused(*command, option, "1m\x1b")
@@ -133,7 +141,7 @@ class ChoosingTest(Sandbox):
 
     def test_dates_in_the_wrong_order_are_refused_before_the_database_is_opened(self) -> None:
         self.home = self.root / "nothing here"
-        for command in (("ls",), ("search", "walruses"), ("summarise",)):
+        for command in (("ls",), ("search", "walruses"), ("summarise",), ("rm",)):
             with self.subTest(command):
                 err = self.refused(*command, "--since", "1d", "--until", "7d")
                 self.assertIn("is later than", err)

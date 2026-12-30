@@ -12,10 +12,13 @@ import stat
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 from typing import NamedTuple
 
 from gleanings import database
+from gleanings.archive import copy_path
+from gleanings.copies import is_current
 from gleanings.ids import enough
 from gleanings.listing import as_name, counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
@@ -191,10 +194,10 @@ def is_too_little(project: str) -> bool:
     return not any(map(str.isalnum, project))
 
 
-def matching(path: Path, project: str) -> tuple[str, ...]:
-    """The sessions that ls lists for part of a project's path, in the same order."""
+def matching(path: Path, project: str, since: date, until: date) -> tuple[str, ...]:
+    """The sessions that ls lists for part of a project's path and some days, in the same order."""
     with closing(database.open_to_read(path)) as opened:
-        return tuple(id_ for (id_,) in opened.execute(MATCHING, parameters(project)))
+        return tuple(id_ for (id_,) in opened.execute(MATCHING, parameters(project, since, until)))
 
 
 def in_folders(named: Named, project: str, roots: Collection[Path]) -> frozenset[str]:
@@ -216,6 +219,18 @@ def in_folders(named: Named, project: str, roots: Collection[Path]) -> frozenset
         )
 
     return sessions(Named((), fitting(named.originals), fitting(named.copies), ()))
+
+
+def unharvested(named: Named, source: Path, archive: Path) -> frozenset[str]:
+    """The sessions with a transcript that is new or has changed since the last harvest, by the test
+    that harvest skips files with. So the database may not have the day that they ended."""
+
+    def is_copied(path: Path) -> bool:
+        return is_current(copy_path(archive, path.relative_to(source)), path.lstat())
+
+    transcripts = (path for path in named.originals if path.suffix == ".jsonl")
+    late = (owner(path.name) for path in transcripts if not is_copied(path))
+    return frozenset(filter(None, late))
 
 
 def was_loaded(path: Path) -> bool:
