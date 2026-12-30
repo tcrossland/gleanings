@@ -32,12 +32,14 @@ before citing it. The four below were fixed in 8e27a79 (re-run of 2026-12-29, 00
   next pays for them again and puts Haiku's summary over Sonnet's. Follow printed advice to its end in
   a scratch copy, once with each flag, and patch `VERY_LONG` to make a short session count as long.
   Both that and `model` reaching `print` without `visible` were fixed in f4d7611 (re-run of 2026-12-29).
-- **The digest** (2026-12-30, range 8984f21..7299454). `as_item` finds ids only at the very end of an
-  item: with words after them it printed "(no session named)" beside the ids. Problems found by `harvested`
-  don't make it fail, though `status` fails for them. An answer in the wrong form is printed without `covers`.
-  Taking `one_line` off the model's answer, or the unknown cost, failed no test.
-- **The lock comes before `check_apart`** (same date, older code). `summarise --yes` with a `--home` inside the
-  source writes `.summarising` there, then refuses. Look at what is written before each guard.
+- **The digest** (2026-12-30, 8984f21..7299454): ids found only at the very end of an item, an exit code
+  that ignored problems it named, no `covers` after an answer in the wrong form, untested masking of the
+  answer. Fixed in 82fede3 (re-run of 2026-12-30, 7299454..e4befff). That fix made `digest.without_ids`
+  call itself once for each bracket, so an answer that repeats an id about 1,000 times raises RecursionError, which
+  `run_digest` doesn't catch, and the paid answer is lost. It is a loop since then. Probe parsers of answers with a
+  runaway answer too.
+- **The lock came before `check_apart`** (same review, older code), so a refused `summarise --yes` had already
+  written among the transcripts. Fixed in 69859a2. Look at what is written before each guard.
 
 **Why:** summaries cost money, and `harvest` must keep working before transcripts expire.
 
