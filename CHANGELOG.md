@@ -4,8 +4,13 @@ All notable, user-facing changes. Format: Keep a Changelog; versions follow SemV
 
 ## [Unreleased]
 
+### Added
+
+- `rm --project` deletes the sessions that `ls --project` lists, instead of some given by id.
+
 ### Changed
 
+- `rm -i` gives the day, project and name of the session that it asks about, not only its id.
 - `ls` prints its last line, the number of summaries, to stderr, and "nothing found" too. So another command can read the list of sessions. `ls -l` and `ls -ll` are as before.
 
 ## [0.3.0] - 2026-12-30

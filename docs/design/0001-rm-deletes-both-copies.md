@@ -26,6 +26,10 @@ about each session instead. Without any of these it only lists what would go.
 - It accepts only ids that are UUIDs, and follows no symlinks.
 - The database goes first and the archive's copies last. If `rm` is cut off, running it again finishes the job.
 
+Amended 2026-12-30: `--project` can choose the sessions instead of ids. They are those that `ls --project` lists, so
+that `ls` shows what would go. It refuses text that fits every session, such as an empty shell variable, and names any
+session in a matching folder that it leaves out. Everything above holds for these sessions too.
+
 ## Consequences
 
 - One command removes a session's transcript, its copies and its file history. Other traces stay, such as plans, prompts

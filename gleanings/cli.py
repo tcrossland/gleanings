@@ -22,7 +22,7 @@ import shutil
 import sqlite3
 import sys
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -69,6 +69,14 @@ HOME = "~/.local/share/gleanings"
 NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 NAMED = 5  # sessions, when an id fits several
 AS_JSON = "print a JSON array for scripts, with an object for each session"
+NO_FILES = (
+    "no files are named after {}, though the database has text of it. "
+    "That most likely came from the transcript of a session forked or resumed from it"
+)
+NOT_LOADED = (
+    "left out, as the database doesn't have them: {}. Run harvest first, or give their ids instead "
+    "of --project"
+)
 UNREAD_DATABASE = "not known, as the database can't be read."
 
 
@@ -529,17 +537,19 @@ def nothing_unread() -> Iterator[None]:
         raise Refused(f"can't read {error.filename}: {error.strerror}") from error
 
 
-def agreed(sessions: Sequence[str]) -> tuple[str, ...]:
+def agreed(known: Mapping[str, removing.Known | None]) -> tuple[str, ...]:
     """Those of some sessions that the user says to delete, asked about one at a time."""
 
-    def ask(session: str) -> bool:
+    def ask(session: str, about: removing.Known | None) -> bool:
+        which = f" ({about.day}, {about.project}, {about.names[0]})" if about else ""
         try:
-            return input(f"Delete {session}? [y/N] ").strip().lower() in ("y", "yes")
+            answer = input(visible(f"Delete {session}{which}? [y/N] "))
+            return answer.strip().lower() in ("y", "yes")
         except EOFError:  # nobody is there to say yes
             print()
             return False
 
-    return tuple(session for session in sessions if ask(session))
+    return tuple(session for session, about in known.items() if ask(session, about))
 
 
 def beside(source: Path) -> Path:
@@ -593,29 +603,70 @@ def ids_in(path: Path) -> frozenset[str]:
         return frozenset()
 
 
+def pick_ids(given: Sequence[str], ids: Collection[str], loaded: Collection[str]) -> Sequence[str]:
+    """The sessions whose ids, or the start of them, were given. Ids are those that have files, and
+    loaded those that the database has."""
+    both = {*ids, *loaded}
+    chosen = tuple(dict.fromkeys(whole_id(fitting(both, one), one) for one in given))
+    if unknown := [session for session in chosen if session not in both]:
+        raise Refused(f"no files of such a session: {', '.join(unknown)}")
+    if without := [session for session in chosen if session not in ids]:
+        raise Refused(NO_FILES.format(", ".join(without)))
+    return chosen
+
+
+def pick_project(
+    project: str, path: Path, every: removing.Named, roots: Collection[Path]
+) -> tuple[Sequence[str], tuple[str, ...]]:
+    """The sessions that match part of a project's path and have files, and a line about those that
+    seem to belong to it but aren't among them."""
+    try:
+        listed, loaded = removing.matching(path, project), removing.known_ids(path)
+    except (database.Unusable, sqlite3.Error) as error:
+        raise Refused(f"can't tell which sessions match --project: {error}") from error
+    ids = removing.sessions(every)
+    without = [session for session in listed if session not in ids]
+    unloaded = removing.unloaded(every, project, loaded, roots)
+    reasons = (
+        (f"left out: {NO_FILES}", without),
+        (NOT_LOADED, unloaded),
+    )
+    left = tuple(reason.format(", ".join(those)) for reason, those in reasons if those)
+    if not (chosen := tuple(session for session in listed if session in ids)):
+        raise Refused(". ".join((f"no session to delete matches --project {project}", *left)))
+    return chosen, left
+
+
+def refuse_unless_told_which(options: argparse.Namespace) -> None:
+    """Refuse rm unless it was given either ids or part of a project's path that isn't in all."""
+    if options.project is None and not options.sessions:
+        raise Refused("say which sessions: give their ids, or --project")
+    if options.project is not None and options.sessions:
+        raise Refused("give either ids or --project, not both")
+    if options.project is not None and removing.fits_all(options.project):
+        raise Refused(f"--project '{options.project}' would match every session")
+
+
 def run_rm(options: argparse.Namespace) -> int:
+    refuse_unless_told_which(options)
     check_apart(options.source, options.home)
     copies, path = (options.home / "archive").resolve(), options.home / "gleanings.db"
     others = beside(options.source)
     with nothing_unread():
         refuse_if_away(options.home)
         every = removing.look(options.source, others, copies)
-        ids, loaded = removing.sessions(every), ids_in(path)
-        fits = [fitting(ids | loaded, one) for one in options.sessions]
-        chosen = tuple(dict.fromkeys(map(whole_id, fits, options.sessions)))
-        if unknown := [session for session in chosen if session not in ids | loaded]:
-            raise Refused(f"no files of such a session: {', '.join(unknown)}")
-        if without := [session for session in chosen if session not in ids]:
-            raise Refused(
-                f"no files are named after {', '.join(without)}, though the database has text of it. "
-                "That most likely came from the transcript of a session forked or resumed from it"
-            )
+        if options.project is None:
+            ids = removing.sessions(every)
+            chosen, left = pick_ids(options.sessions, ids, ids_in(path)), ()
+        else:
+            chosen, left = pick_project(options.project, path, every, (options.source, copies))
         found = removing.only(every, chosen)
         missing = copies if has_none(copies) else None
-        described = removing.describe(found, recall(path, chosen), others, missing)
-    for line in found.skipped:
+        known = recall(path, chosen)
+        described = removing.describe(found, known, others, missing)
+    for line in (*found.skipped, *left):
         print(visible(line), file=sys.stderr)
-    incomplete = 1 if found.skipped else 0
+    incomplete = 1 if found.skipped or left else 0
     if not (options.yes or options.interactive):
         print_long(
             f"{described}\n\nNothing has been deleted. Add --yes to go ahead, or -i to be asked "
@@ -624,7 +675,7 @@ def run_rm(options: argparse.Namespace) -> int:
         return incomplete
     print(described, end="\n\n", flush=True)
     refuse_if_running(chosen, others)
-    if options.interactive and not (chosen := agreed(chosen)):
+    if options.interactive and not (chosen := agreed(known)):
         print("Nothing has been deleted.")
         return incomplete
     os.umask(0o077)  # as in harvest
@@ -757,7 +808,11 @@ def parse(arguments: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
         "or --yes, only list what would go",
     )
     remover.add_argument(
-        "sessions", nargs="+", metavar="session", help="a session's id, or the start of it"
+        "sessions", nargs="*", metavar="session", help="a session's id, or the start of it"
+    )
+    remover.add_argument(
+        "--project",
+        help="instead of ids, part of the project folder's path: the sessions that ls lists for it",
     )
     consent = remover.add_mutually_exclusive_group()
     consent.add_argument(

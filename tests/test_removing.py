@@ -5,6 +5,7 @@ import fcntl
 import io
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -313,7 +314,7 @@ class RemovingTest(Sandbox):
         self.assertEqual(self.answering("n\n", OWN, OWN[:4])[1].count("[y/N]"), 1)
         code, out = self.answering("n\nY\n", OWN, OTHER)
         self.assertEqual(code, 0)
-        self.assertLess(out.index("To be deleted"), out.index(f"Delete {OWN}? [y/N]"))
+        self.assertLess(out.index("To be deleted"), out.index(f"Delete {OWN} (2026-01-01, "))
         self.assertEqual(self.rows("SELECT id FROM sessions"), [(OWN,)])
         self.assertTrue((self.source / SESSION).exists())
         self.assertFalse(list(self.root.rglob(f"*{OTHER}*")))
@@ -335,6 +336,158 @@ class RemovingTest(Sandbox):
     def test_in_use_is_said_before_anything_is_asked(self) -> None:
         with mock.patch("builtins.input", side_effect=AssertionError):
             self.assertIn("in use", self.refused("rm", "-i", OWN, OTHER))
+
+    def test_question_says_which_session_it_is(self) -> None:
+        self.running()
+        self.summary(headline="Count \x1b[31m them")
+        self.harvest()
+        out = self.answering("n\n", OWN)[1]
+        about = f"(2026-01-01, {PROJECT}, Count [31m them)"
+        self.assertIn(f"Delete {OWN} {about}? [y/N] ", out)
+        self.assertNotIn("\x1b", out)
+        (self.home / "gleanings.db").unlink()
+        with mock.patch("sys.stdin", io.StringIO("n\n")):
+            self.assertIn(f"Delete {OWN}? [y/N] ", self.rm("-i", OWN)[1])
+
+    def zoo(self) -> tuple[str, str]:
+        """Add two sessions of a project, the first to end being the last by id."""
+        self.running()
+        first, last = (OWN.replace("1", n) for n in "43")
+        for id_, time in ((first, "2026-01-02T00:00:00Z"), (last, "2026-01-03T00:00:00Z")):
+            self.session(id_, "-made-Zoo")
+            said = record("user", f"later-{id_}", "bye", sessionId=id_, timestamp=time)
+            self.transcript(said, name=f"-made-Zoo/{id_}.jsonl")
+        self.harvest()
+        return first, last
+
+    def test_project_chooses_the_sessions_that_ls_lists(self) -> None:
+        first, last = self.zoo()
+        before = snapshot(self.root)
+        for part, expected in (
+            ("zoo", [first, last]),
+            ("made-zoo/", [first, last]),
+            ("project", [OWN, OTHER]),
+            ("made/up", [OWN, OTHER, first, last]),  # the directory that they ran in
+        ):
+            with self.subTest(part):
+                listed = self.run_command("ls", "--project", part)[1].splitlines()
+                code, out, err = self.rm("--project", part)
+                self.assertEqual((code, err), (0, ""))
+                found = re.findall(r"^    ([0-9a-f-]{36})$", out, re.MULTILINE)
+                self.assertEqual(found, expected)
+                self.assertEqual([line.split()[1] for line in listed], [id_[:8] for id_ in found])
+                self.assertIn("\nNothing has been deleted. Add --yes to go ahead", out)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_only_the_sessions_of_the_project_go(self) -> None:
+        chosen = self.zoo()
+        kept = {
+            name: state
+            for name, state in self.files().items()
+            if not any(id_ in name for id_ in chosen)
+        }
+        self.removed("--project", "zoo")
+        self.assertEqual(self.files(), kept)
+        self.assertEqual(self.rows("SELECT id FROM sessions ORDER BY id"), [(OWN,), (OTHER,)])
+
+    def test_asking_about_each_session_of_a_project(self) -> None:
+        first, last = self.zoo()
+        code, out = self.answering("n\ny\n", "--project", "zoo")
+        self.assertEqual(code, 0)
+        self.assertLess(out.index(f"Delete {first} (2026-01-02, "), out.index(f"Delete {last} ("))
+        self.assertEqual(out.count("[y/N]"), 2)
+        self.assertEqual(
+            self.rows("SELECT id FROM sessions ORDER BY id"), [(OWN,), (OTHER,), (first,)]
+        )
+        self.assertTrue((self.source / "-made-Zoo" / f"{first}.jsonl").exists())
+        self.assertFalse(list(self.root.rglob(f"*{last}*")))
+
+    def test_projects_that_are_refused(self) -> None:
+        for arguments, expected in (
+            ((), "say which sessions: give their ids, or --project"),
+            (("--project", "zoo", OWN), "either ids or --project, not both"),
+            (("--project", "", OWN), "either ids or --project, not both"),
+            (("--project", ""), "--project '' would match every session"),
+            (("--project", "/"), "would match every session"),
+            (("--project", " "), "would match every session"),
+            (("--project", " //"), "would match every session"),
+            (("--project", "aquarium"), "no session to delete matches --project aquarium"),
+            (("--project", "project"), f"in use, so nothing was deleted: {OTHER}. "),
+        ):
+            with self.subTest(arguments):
+                self.assert_refused(expected, *arguments)
+        for contents in (None, b"not a database" * 100):
+            (self.home / "gleanings.db").unlink()
+            if contents:
+                (self.home / "gleanings.db").write_bytes(contents)
+            before = self.files()
+            with self.subTest(contents):
+                said = self.refused("rm", "--project", "project", "--yes")
+                self.assertIn("can't tell which sessions match --project", said)
+                self.assertEqual(self.files(), before)
+            (self.home / "gleanings.db").touch()
+
+    def test_sessions_of_a_project_that_the_database_lacks_are_named(self) -> None:
+        chosen = self.zoo()
+        new, only_copied, direct = (OWN.replace("1", n) for n in "567")
+        self.session(new, "-made-Zoo")
+        left_over = self.archive / "-made-Zoo" / f"{only_copied}.summary.json"
+        left_over.write_text("{}")  # as when rm was cut off
+        self.write(f"{direct}.jsonl", b"{}\n")  # in no project's folder
+        said = (
+            f"left out, as the database doesn't have them: {new}, {only_copied}. "
+            "Run harvest first, or give their ids instead of --project\n"
+        )
+        code, out, err = self.rm("--project", "Zoo")
+        self.assertEqual((code, err), (1, said))
+        self.assertNotIn(new, out)
+        self.assertEqual(self.rm("--project", "project")[::2], (0, ""))
+        code, _, err = self.rm("--project", "zoo", "--yes")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith(said))
+        for id_ in chosen:
+            self.assertFalse(list(self.root.rglob(f"*{id_}*")))
+        self.assertTrue((self.source / "-made-Zoo" / f"{new}.jsonl").exists())
+        self.assertTrue(left_over.exists())
+        for path in (self.source / "-made-Zoo").glob("*"):
+            path.rename(self.root / path.name)
+        self.run_command("harvest")
+        self.assertIn(f"have them: {only_copied}. ", self.refused("rm", "--project", "zoo"))
+
+    def test_sessions_of_a_project_without_files_are_named(self) -> None:
+        self.running()
+        resumed = OWN.replace("1", "3")
+        self.transcript(
+            record("user", "kept", "walrus that was resumed", sessionId=resumed),
+            record("user", "new", "said after that", sessionId=OTHER),
+            name=f"{PROJECT}/{OTHER}.jsonl",
+        )
+        self.harvest()
+        code, out, err = self.rm("--project", PROJECT[1:])
+        self.assertEqual(code, 1)
+        self.assertRegex(err, rf"\Aleft out: no files are named after {resumed}, though .*\n\Z")
+        self.assertIn(f"    {OWN}\n", out)
+        self.assertIn(f"    {OTHER}\n", out)
+
+    def test_project_that_was_cut_off_can_be_finished_after_a_harvest(self) -> None:
+        chosen = self.zoo()
+        delete, steps = removing.delete, 0
+        with mock.patch("gleanings.removing.delete", wraps=delete) as counted:
+            self.removed("--project", "zoo")
+            steps = counted.call_count
+        for last in range(0, steps, 3):
+            self.zoo()
+            effects = [mock.DEFAULT] * last + [KeyboardInterrupt]
+            cut = mock.patch("gleanings.removing.delete", side_effect=effects, wraps=delete)
+            with self.subTest(last):
+                with cut, self.assertRaises(KeyboardInterrupt):
+                    self.rm("--project", "zoo", "--yes")
+                self.assertIn("run harvest first", self.refused("rm", "--project", "zoo", "--yes"))
+                self.run_command("harvest")
+                left = {id_ for id_ in chosen if list(self.root.rglob(f"*{id_}*"))}
+                _, out, err = self.rm("--project", "zoo")
+                self.assertEqual({id_ for id_ in chosen if id_ in out + err}, left)
+                self.rm("--project", "zoo", "--yes")
 
     def assert_refused(self, expected: str, *arguments: str) -> None:
         before = self.files()

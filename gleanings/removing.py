@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from gleanings import database
+from gleanings.listing import as_name, find_folders, home_project, label
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
+from gleanings.selection import CHOSEN, parameters
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ID_LENGTH = 36
@@ -25,8 +27,9 @@ HISTORY = "file-history"  # has a folder for each session
 PLANS = "plans"  # has files named with some words and then the id of a session
 NAMED = 5  # related sessions
 
+MATCHING = f"SELECT s.id FROM sessions s WHERE {CHOSEN} ORDER BY s.ended, s.id"
 ABOUT = """
-SELECT s.ended, ifnull(s.title, ''), ifnull(m.headline, '')
+SELECT s.ended, ifnull(s.title, ''), ifnull(m.headline, ''), s.project, ifnull(s.directory, '')
 FROM sessions s LEFT JOIN summaries m ON m.session = s.id WHERE s.id = ?
 """
 # A fork's transcript repeats what it was made from, so either can hold text of the other.
@@ -60,6 +63,7 @@ class Known(NamedTuple):
     """What the database says of a session."""
 
     day: str
+    project: str  # as ls labels it
     names: tuple[str, ...]
     related: tuple[str, ...]  # the sessions it was made from, and those made from it
 
@@ -154,9 +158,11 @@ def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
         if not (row := opened.execute(ABOUT, [session]).fetchone()):
             return None
         related = tuple(id_ for (id_,) in opened.execute(RELATED, {"id": session}))
-        return Known(row[0][:10], names(row[1], row[2]), related)
+        project, _ = home_project(*row[3:])
+        return Known(row[0][:10], label(folders.get(project, project)), names(*row[1:3]), related)
 
     with closing(database.open_to_read(path)) as opened:
+        folders = find_folders(opened)
         return {session: about(session) for session in sessions}
 
 
@@ -165,6 +171,31 @@ def known_ids(path: Path) -> frozenset[str]:
     with closing(database.open_to_read(path)) as opened:
         found = opened.execute("SELECT id FROM sessions")
         return frozenset(id_ for (id_,) in found if ID.fullmatch(id_))
+
+
+def fits_all(project: str) -> bool:
+    """Whether part of a project's path would fit every session, as nothing or a space does."""
+    return not parameters(project)["project"].strip()
+
+
+def matching(path: Path, project: str) -> tuple[str, ...]:
+    """The sessions that ls lists for part of a project's path, in the same order."""
+    with closing(database.open_to_read(path)) as opened:
+        return tuple(id_ for (id_,) in opened.execute(MATCHING, parameters(project)))
+
+
+def unloaded(
+    named: Named, project: str, loaded: Collection[str], roots: Collection[Path]
+) -> tuple[str, ...]:
+    """The sessions that have something in a project's folder that matches, and aren't in the
+    database. A project has a folder in each of the roots. What is directly in a root has none."""
+    part = as_name(parameters(project)["project"]).lower()
+    found = {
+        owner(path.name)
+        for path in (*named.originals, *named.copies)
+        if path.parent not in roots and part in path.parent.name.lower()
+    }
+    return tuple(sorted(found - {None, *loaded}))
 
 
 def was_loaded(path: Path) -> bool:

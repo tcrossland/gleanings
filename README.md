@@ -272,6 +272,23 @@ give several ids. To go ahead, add one of these:
 | `-i`, `--interactive` | Asks about each session. Any answer but `y` or `yes` keeps it |
 | `-f`, `--yes` | Deletes them all without asking |
 
+To choose a project's sessions, give `--project` instead of ids:
+
+```bash
+gleanings rm -i --project zoo
+```
+
+This takes the sessions that `gleanings ls --project zoo` lists. As there, the text can be **any part of the path**, so
+`zoo` also fits `~/src/zoo2`, and a session elsewhere that was last in a directory named `zoo`. Read the list before you
+use `--yes`. Sessions in a matching folder that haven't been harvested are named and left out, and the exit code is then
+1.
+
+To choose in any other way, pass on the ids that `ls` prints. With `-i`, `xargs` needs `-o`, or there is nobody to ask:
+
+```bash
+gleanings ls --until 2026-01-31 | awk '{print $2}' | xargs -o gleanings rm -i
+```
+
 **There is no undo.** `rm` deletes a session's transcript, subagents and saved tool output from `~/.claude/projects`, and
 the copies of files that it edited from `~/.claude/file-history`. It deletes the archive's copies and the summary too,
 and then builds the database again, which takes a while with a large archive.
@@ -295,8 +312,8 @@ Some traces stay:
   `search` may still find that. `rm` names the sessions it knows of, and says afterwards if the database still has
   messages of the one you deleted. To be rid of those, delete the other sessions too.
 
-If `rm` is cut off, or says that not everything was deleted, run it again. If it then finds no files of the session, run
-`harvest`, which builds the database again.
+If `rm` is cut off, or says that not everything was deleted, run it again. With `--project`, run `harvest` first, as the
+database may have gone. If `rm` then finds no files of the session, run `harvest`, which builds the database again.
 
 ## Query the database
 
