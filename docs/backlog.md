@@ -11,7 +11,7 @@ outcome to CHANGELOG.md (Unreleased), then delete the line here. Now names the
 active plan's file, and reads "(none — no active plan)" when no plan is live.
 
 ## Now (this plan)
-- [ ] 0.3.0: `rm`, `digest` and `--json`: [the plan](plans/0.3.0.md)
+- (none — no active plan)
 
 ## Next
 
