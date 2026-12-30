@@ -18,14 +18,13 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   the last text left once the archive has gone, and then `rm` still refused because of the symlink.
 - **Links to the database.** `database.discard` and `rebuild` have to act on the target.
 - **A writer without the lock.** `summarise --yes` shares `.summarising`; `rm` takes it alone.
-  In the digest review (2026-12-30, 8984f21..7299454) `summarise --digest --yes` returned before that lock, so `rm`
-  went ahead while a summary was being sent. Check each early return and new mode in `cli.run_summarise`.
-  Fixed in 69859a2, and tried with two real processes: a stand-in `claude` that sleeps, and prints `[]` for `agents`.
+  `summarise --digest --yes` once returned before that lock (fixed in 69859a2). Check each early return and new mode
+  in `cli.run_summarise`, with two real processes: a stand-in `claude` that sleeps, and prints `[]` for `agents`.
 - **Which Claude Code is asked.** `claude.own_folder` has to be the folder deleted from.
 - **Lists of what stays.** Compare them with Claude Code's documentation, under "Application data".
 - **Untested** on 2026-12-30: both calls of `refuse_if_away` one at a time, `own_folder` in `cli.beside`,
   calls in `HELD`, the umask in `run_summarise`. From the first review: `onerror` in `sizes`, the second
-  `nothing_unread` in `run_rm`, `visible` in `cli.recall`, "and N more" of `describe_related`.
+  `nothing_unread` in `run_rm`, `visible` in `cli.recall`.
 
 - **Choosing by project** (2026-12-30, 4d14761..66a2c35, fixed in the commit after). `removing.unloaded` compared a
   matching folder with every id in the database, not with those that matched, so a session left out was silent. The
@@ -35,15 +34,14 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   each kind on the real database, read-only and numbers only. `fits_all` let `.` and `-` through.
   The re-run (66a2c35..f60f9d7) found the new advice, "still named after that hold no messages", false: a copy that
   can't be read, a transcript whose records all bear another session's id, and records in an unfamiliar form are
-  missing from `sessions` too. Two real transcripts were of the second kind. "Not in the database" never proves
+  missing from `sessions` too. "Not in the database" never proves
   "empty". Also, `as_name` turns "é" into "-", which fits every folder, so `is_too_little` has to test that form.
 
-- **An answer for many hides what a question shows** (2026-12-30, 31e1df3..6261c13). `rm -i` names the sessions that
-  keep shared text in `removing.questions`, beside each question. Answering `a` skips the rest of a project's
-  questions, and its list gave only day, id and name, so a fork elsewhere that kept the text was never named, though
-  `--yes` names it. Compare what `-i` with `a`, `--yes` and the bare list each say of the same sessions. Also from
-  there: sessions of `my.zoo` and `my-zoo` are one project to `by_project`; none were so in the real database.
-  Untested then: `enough(known)` in both places, and `beside` left empty when the heading names the sessions.
+- **An answer for many hides what a question shows** (2026-12-30, 31e1df3..3cf06af). `a` in `rm -i` skips questions
+  that name the sessions keeping shared text. Fixed in aed43af for sessions outside the project: `some` in
+  `removing.questions` names them in the heading. Still so then for one kept earlier in the same project: after `n`,
+  other questions, then `a`, a later fork of it goes and only the kept one's own question had linked the two.
+  Compare what `-i` with `a`, `--yes` and the bare list each say of the same sessions.
 
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
