@@ -27,6 +27,13 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   calls in `HELD`, the umask in `run_summarise`. From the first review: `onerror` in `sizes`, the second
   `nothing_unread` in `run_rm`, `visible` in `cli.recall`, "and N more" of `describe_related`.
 
+- **Choosing by project** (2026-12-30, 4d14761..66a2c35, fixed in the commit after). `removing.unloaded` compared a
+  matching folder with every id in the database, not with those that matched, so a session left out was silent. The
+  common case isn't a moved session: a whole path such as `$PWD` matches only `directory`, never the dashed
+  `project`, so a session last in another directory is missed. The same function told people to run `harvest` for
+  leftovers that harvest never puts in the database (only a `.desktop-released.json`, or only tool output). Count
+  each kind on the real database, read-only and numbers only. `fits_all` let `.` and `-` through.
+
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
 **How to apply:** probe with `RemovingTest` in `tests/test_removing.py` as a base class in a scratch copy.
