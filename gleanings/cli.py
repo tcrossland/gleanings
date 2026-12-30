@@ -82,8 +82,9 @@ NOT_LOADED = (
     "may be only leftovers, or may have a transcript that harvest couldn't read or put under another "
     "session, so look at their files before you delete them by id"
 )
-ONLY_YES = {"y": "y", "yes": "y"}
-ANSWERS = ONLY_YES | {"a": "a", "all": "a", "q": "q", "quit": "q"}
+YES, ALL, QUIT = {"y": "y", "yes": "y"}, {"a": "a", "all": "a"}, {"q": "q", "quit": "q"}
+ONLY_YES, NOT_ALL = ("[y/N]", YES), ("[y/N/q]", YES | QUIT)
+ANSWERS = ("[y/N/a/q]", YES | ALL | QUIT)
 HOW_TO_ANSWER = (
     "y deletes the session, and Enter keeps it. a deletes it and the rest of its project. q keeps it "
     "and\nall that follow. Nothing is deleted until the questions end. Ctrl-C ends them, and deletes "
@@ -565,19 +566,23 @@ def ask_about(session: str, question: str, details: str, letters: Mapping[str, s
         return "q"
 
 
-def agreed(known: Mapping[str, removing.Known | None], details: Mapping[str, str]) -> Sequence[str]:
+def agreed(
+    known: Mapping[str, removing.Known | None], details: Callable[[str, Collection[str]], str]
+) -> Sequence[str]:
     """Those of some sessions that the user says to delete, asked about one at a time, by project."""
     groups, shown = removing.by_project(known), enough(known)
     order = [session for group in groups for session in group.sessions]
-    letters = ANSWERS if len(order) > 1 else ONLY_YES
     if len(order) > 1:
         print(f"\n{HOW_TO_ANSWER}")
 
-    def ask(session: str) -> str:
+    def ask(session: str, chosen: Collection[str]) -> str:
         at = f" ({order.index(session) + 1} of {len(order)})" if len(order) > 1 else ""
-        choices = "[y/N/a/q]" if len(order) > 1 else "[y/N]"
+        # Sessions that the database lacks may be of several projects, so there is no "all" of one.
+        choices, letters = NOT_ALL if known[session] is None else ANSWERS
+        if len(order) == 1:
+            choices, letters = ONLY_YES
         question = visible(f"Delete {session[:shown]}{at}? {choices} ")
-        return ask_about(session, question, details[session], letters)
+        return ask_about(session, question, details(session, chosen), letters)
 
     return removing.agreed(groups, ask)
 

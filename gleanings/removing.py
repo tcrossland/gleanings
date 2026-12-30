@@ -244,9 +244,21 @@ def related_left(about: Known | None, going: Collection[str]) -> tuple[str, ...]
     return tuple(one for one in about.related if one not in going) if about else ()
 
 
-def describe_related(related: Sequence[str], who: str) -> str:
-    more = f" and {len(related) - NAMED} more" if len(related) > NAMED else ""
-    return f"Text {who} with these stays in them: {', '.join(related[:NAMED])}{more}"
+def describe_related(
+    related: Sequence[str], who: str, unsettled: Collection[str] = ()
+) -> tuple[str, ...]:
+    """Where text that is shared stays, given the sessions that may yet be deleted too."""
+
+    def line(where: str, those: Sequence[str]) -> str:
+        more = f" and {len(those) - NAMED} more" if len(those) > NAMED else ""
+        return f"Text {who} with these {where}: {', '.join(those[:NAMED])}{more}"
+
+    sure = [one for one in related if one not in unsettled]
+    unsure = [one for one in related if one in unsettled]
+    return (
+        *([line("stays in them", sure)] if sure else []),
+        *([line("stays only if you keep them", unsure)] if unsure else []),
+    )
 
 
 def by_project(known: Mapping[str, Known | None]) -> tuple[Group, ...]:
@@ -258,14 +270,14 @@ def by_project(known: Mapping[str, Known | None]) -> tuple[Group, ...]:
     return tuple(Group(project, tuple(those)) for project, those in groups.items())
 
 
-def agreed(groups: Iterable[Group], ask: Callable[[str], str]) -> tuple[str, ...]:
-    """The sessions to delete, given a function that asks about one and returns the answer: "y" for
-    that one, "a" for it and the rest of its group, or "q" for none from there on. Any other answer
-    keeps it."""
+def agreed(groups: Iterable[Group], ask: Callable[[str, Collection[str]], str]) -> tuple[str, ...]:
+    """The sessions to delete, given a function that asks about one, knowing those chosen so far, and
+    returns the answer: "y" for that one, "a" for it and the rest of its group, or "q" for none from
+    there on. Any other answer keeps it."""
     chosen: tuple[str, ...] = ()
     for group in groups:
         for at, session in enumerate(group.sessions):
-            answer = ask(session)
+            answer = ask(session, chosen)
             if answer == "q":
                 return chosen
             if answer == "a":
@@ -285,9 +297,7 @@ def shared_by(
     return found.pop() if len(group.sessions) > 1 and len(found) == 1 else ()
 
 
-def describe_one(
-    session: str, named: Named, about: Known | None, related: Sequence[str] = ()
-) -> str:
+def describe_one(session: str, named: Named, about: Known | None, below: Sequence[str] = ()) -> str:
     """A session, and each folder that files of it would be deleted from."""
     heading = [f"{about.day}  {about.names[0]}", *about.names[1:], session] if about else [session]
     places: dict[Path, list[Path]] = {}
@@ -298,24 +308,14 @@ def describe_one(
         for folder, paths in places.items()
         if any(map(sizes, paths))
     ]
-    return "\n    ".join(
-        (
-            *heading,
-            *(files or ["only empty folders"]),
-            *([describe_related(related, "it shares")] if related else []),
-        )
-    )
+    return "\n    ".join((*heading, *(files or ["only empty folders"]), *below))
 
 
-def describe_group(
-    group: Group, named: Named, shared: Sequence[str], brief: Sequence[str] = ()
-) -> str:
-    """The heading above a project's sessions, with a line for each if those are given."""
+def describe_group(group: Group, named: Named, below: Sequence[str]) -> str:
+    """The heading above a project's sessions, and the lines below it."""
     number = counted(len(group.sessions), "session", "sessions")
     heading = f"{shorten(group.project)}: {number}, {files_in(every(only(named, group.sessions)))}"
-    return "\n    ".join(
-        (heading, *brief, *([describe_related(shared, "they share")] if shared else []))
-    )
+    return "\n    ".join((heading, *below))
 
 
 def describe_projects(named: Named, known: Mapping[str, Known | None]) -> str:
@@ -323,37 +323,57 @@ def describe_projects(named: Named, known: Mapping[str, Known | None]) -> str:
 
     def described(group: Group) -> Iterator[str]:
         shared = shared_by(group, known, known)
-        yield describe_group(group, named, shared)
+        yield describe_group(group, named, describe_related(shared, "they share"))
         for session in group.sessions:
             about = known[session]
-            yield describe_one(session, named, about, () if shared else related_left(about, known))
+            related = () if shared else related_left(about, known)
+            yield describe_one(session, named, about, describe_related(related, "it shares"))
 
     return printable(block for group in by_project(known) for block in described(group))
 
 
-def questions(named: Named, known: Mapping[str, Known | None]) -> dict[str, str]:
-    """What to show before asking about each session, by project. The first of a project's comes with
-    the heading, which lists them all if there are several, for whoever answers for all at once."""
+def questions(
+    named: Named, known: Mapping[str, Known | None]
+) -> Callable[[str, Collection[str]], str]:
+    """A function that gives what to show before asking about a session, knowing those chosen so far.
+    They are asked about by project. The first of a project's comes with the heading, which lists
+    them all if there are several, for whoever answers for all at once.
+
+    Everything that has to be read is read here, before any question."""
     groups, shown = by_project(known), enough(known)
+    order = [session for group in groups for session in group.sessions]
+    shared = {
+        session: shared_by(group, known, ()) for group in groups for session in group.sessions
+    }
 
     def brief(session: str) -> str:
         about = known[session]
         return "  ".join((about.day, session[:shown], about.names[0]) if about else (session,))
 
-    def described(group: Group) -> Iterator[tuple[str, str]]:
-        # Related sessions are named even if they are asked about too, as they may be kept.
-        shared, several = shared_by(group, known, ()), len(group.sessions) > 1
-        lines = [brief(session) for session in group.sessions] if several else []
-        for session in group.sessions:
-            about = known[session]
-            one = describe_one(session, named, about, () if shared else related_left(about, ()))
-            first = session == group.sessions[0]
-            yield (
-                session,
-                printable((*([describe_group(group, named, shared, lines)] if first else []), one)),
-            )
+    headings = {
+        group.sessions[0]: describe_group(
+            group, named, [brief(one) for one in group.sessions] if len(group.sessions) > 1 else []
+        )
+        for group in groups
+    }
+    each = {session: describe_one(session, named, known[session]) for session in order}
 
-    return dict(pair for group in groups for pair in described(group))
+    def show(session: str, chosen: Collection[str]) -> str:
+        def related(those: Iterable[str], who: str) -> tuple[str, ...]:
+            left = [one for one in those if one not in chosen]
+            return describe_related(left, who, order[order.index(session) :])
+
+        above = related(shared[session], "they share")
+        beside = () if shared[session] else related(related_left(known[session], ()), "it shares")
+        heading = headings.get(session)
+        return printable(
+            (
+                *(["\n    ".join((heading, *above))] if heading else []),
+                "\n    ".join((each[session], *beside)),
+            )
+        )
+
+    return show
 
 
 def describe_whole(
@@ -370,7 +390,9 @@ def describe_whole(
     )
     number = counted(len(known), "session", "sessions")
     projects = counted(len(by_project(known)), "project", "projects")
-    total = f"{number} in {projects}: {files_in(every(named))}"
+    unknown = sum(about is None for about in known.values())
+    where = f", {unknown} of them {UNKNOWN}" if unknown < len(known) else f", {UNKNOWN}"
+    total = f"{number}{where if unknown else f' in {projects}'}: {files_in(every(named))}"
     return printable(
         (
             f"{total}. What is deleted can't be brought back.",

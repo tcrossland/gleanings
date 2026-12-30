@@ -278,7 +278,7 @@ them. These are the answers, in capitals or not:
 | Answer | What it does |
 | --- | --- |
 | `y`, `yes` | Deletes the session |
-| `a`, `all` | Deletes it, and the rest of its project without asking |
+| `a`, `all` | Deletes it, and the rest of its project without asking. Not offered for a session that isn't in the database |
 | `q`, `quit` | Keeps it and all that follow. What you said yes to before still goes |
 | anything else, or just Enter | Keeps it |
 

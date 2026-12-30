@@ -411,7 +411,7 @@ class RemovingTest(Sandbox):
             left = iter(answers)
             with self.subTest(answers):
                 self.assertEqual(
-                    removing.agreed(groups, lambda _, left=left: next(left)),
+                    removing.agreed(groups, lambda *_, left=left: next(left)),
                     tuple(expected.split()),
                 )
                 self.assertEqual(list(left), [])
@@ -465,8 +465,23 @@ class RemovingTest(Sandbox):
         self.harvest()
         self.assertNotIn("Text it shares", self.rm(OWN, OTHER)[1])
         out = self.answering("n\nn\n", OWN, OTHER)[1]
-        self.assertIn(f"Text it shares with these stays in them: {OTHER}\n", out)
+        self.assertIn(f"Text it shares with these stays only if you keep them: {OTHER}\n", out)
         self.assertIn(f"Text it shares with these stays in them: {OWN}\n", out)
+        out = self.answering("y\nn\n", OWN, OTHER)[1]
+        self.assertEqual(out.count("Text it shares"), 1)  # none stays in one that is to go
+
+    def test_related_sessions_of_a_project_are_named_by_what_was_answered(self) -> None:
+        self.running()
+        one, two = (OWN.replace("1", n) for n in "34")
+        self.resumed(one, "-made-zoo", OWN, OTHER)
+        self.resumed(two, "-made-zoo", OWN, OTHER)
+        self.harvest()
+        text = "    Text they share with these stays"
+        out = self.answering("n\nn\nn\nn\n", one, two, OWN, OTHER)[1]
+        self.assertEqual(out.count(f"{text} only if you keep them: {OWN}, {OTHER}\n"), 1)
+        out = self.answering("y\nn\nn\nn\n", OWN, OTHER, one, two)[1]
+        self.assertEqual(out.count(f"{text} in them: {OTHER}\n"), 1)
+        self.assertNotIn("if you keep them: 1111", out.partition("-made-zoo: ")[2])
 
     def test_interrupted_at_a_question_nothing_is_deleted(self) -> None:
         self.running()
@@ -526,8 +541,12 @@ class RemovingTest(Sandbox):
     def test_asking_without_a_database(self) -> None:
         self.running()
         (self.home / "gleanings.db").unlink()
-        with mock.patch("sys.stdin", io.StringIO("n\nn\n")):
+        before = self.files()
+        with mock.patch("sys.stdin", io.StringIO("a\nall\n")):  # they may be of several projects
             out = self.rm("-i", OWN, OTHER)[1]
+        self.assertEqual(self.files(), before)
+        self.assertEqual(out.count("[y/N/q] "), 2)
+        self.assertTrue(out.startswith("2 sessions, not in the database: 18 files, "))
         self.assertIn(f"\nnot in the database: 2 sessions, 18 files, 2.0 kB\n    {OWN}\n", out)
         self.assertIn(f"\n{OTHER}\n    {self.history}: 1 file", out)
 
