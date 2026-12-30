@@ -417,6 +417,7 @@ class DatabaseTest(Sandbox):
             ("Authorization: Bearer ", "Zx9" * 10, ""),
             ("API_TOKEN=", "Zx9" * 6, ""),
             ('"client_secret": "', "Zx9" * 6, '"'),
+            ('"privateKey": "', "Zx9/" * 21 + "Zx==", '"'),
         ]
         for n, (before, secret, after) in enumerate(
             [("use ", secret, " now") for secret in secrets] + named

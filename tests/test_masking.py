@@ -19,6 +19,7 @@ class MaskingTest(unittest.TestCase):
             "a key starts with -----BEGIN PRIVATE KEY----- and then its own text",
             '{"url":"http://localhost:8080","email":"someone@example.com"}',
             "commit 0123456789abcdef0123456789abcdef01234567",
+            'privateKeyPath = "keys/server-2026.pem"',
         ):
             self.assertEqual(mask(text), text)
 

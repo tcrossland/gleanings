@@ -45,9 +45,10 @@ CONTEXTS = {
     "Authorization header": r"(?P<header>\b(?:bearer|basic)\s+)(?=[\w.~+/-]{16})[^\s\"'\\]+",
     # A name for a secret, then a long value with both a letter and a digit in it. To leave code
     # alone, its first 12 characters must be letters, digits or any of "_./+-", so a password with
-    # others there is missed. In JSON within a shell command, the quotes are escaped.
-    "named value": r"(?P<name>(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key)[\w-]{0,40}"
-    r"""\\*["']?\s*[:=]\s*\\*["']?)"""
+    # others there is missed. In JSON within a shell command, the quotes are escaped. "privateKey"
+    # is a name only as a whole, since "privateKeyPath" and the like aren't secrets.
+    "named value": r"(?P<name>(?:(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key)"
+    r"""[\w-]{0,40}|privateKey)\\*["']?\s*[:=]\s*\\*["']?)"""
     r"(?=[A-Za-z_./+-]*\d)(?=[\d_./+-]*[A-Za-z])(?=[\w./+-]{12})[^\s\"'\\]+",
 }
 
