@@ -61,7 +61,7 @@ SUMMARISING = ".summarising"  # a lock that summarise shares with itself, and rm
 HOME = "~/.local/share/gleanings"
 NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 NAMED = 5  # sessions, when an id fits several
-AS_JSON = "print a JSON array for scripts, with an object for each session and nothing cut"
+AS_JSON = "print a JSON array for scripts, with an object for each session"
 UNREAD_DATABASE = "not known, as the database can't be read."
 
 
@@ -441,6 +441,9 @@ def run_list(options: argparse.Namespace) -> int:
     for one in listing.unread:
         print(visible(one.line), file=sys.stderr)
     if options.json:
+        if listing.strays:  # which an array of sessions has no place for
+            number = counted(listing.strays, "summary is", "summaries are")
+            print(f"{number} for sessions not in the database", file=sys.stderr)
         print_long(as_json.describe_listing(listing))
         listed = listing.projects or listing.missing or listing.empty
         return 0 if listed and not listing.unread else 1

@@ -1,6 +1,8 @@
-"""Sessions as JSON, for scripts: text as it was, with nothing styled, shortened or made printable.
+"""Sessions as JSON, for scripts: text as the database has it, with nothing styled or shortened. Only
+the extract that search gives is cut and made printable, as it is without --json.
 
-Python escapes everything outside ASCII, so a title can't send codes to a terminal from here either.
+Python escapes control characters and everything outside ASCII, so a title can't send codes to a
+terminal from here either.
 """
 
 import json
@@ -10,7 +12,7 @@ from pathlib import Path
 
 from gleanings.listing import Bare, Entry, Listing, find_folders, find_size, home_project
 from gleanings.search import Result
-from gleanings.summaries import Summary
+from gleanings.summaries import Summary, relevant
 
 
 def as_array(sessions: Iterable[dict[str, object]]) -> str:
@@ -49,13 +51,17 @@ def describe_listing(listing: Listing) -> str:
     """Every session listed, in the order in which they ended."""
     summarised = [
         describe(one, project.name, one.summary.headline, one.size, one.out_of_date)
-        | {"summary": describe_summary(one.summary)}
+        | {"summary": describe_summary(one.summary), "no_summary": None}
         for project in listing.projects
         for one in project.entries
     ]
+    missing = (
+        (one, "unreadable" if relevant({one.session}, listing.unread) else "missing")
+        for one in listing.missing
+    )
     others = [
-        describe(one, one.project, "", one.size, None) | {"summary": None}
-        for one in (*listing.missing, *listing.empty)
+        describe(one, one.project, "", one.size, None) | {"summary": None, "no_summary": why}
+        for one, why in (*missing, *((one, "empty") for one in listing.empty))
     ]
     return as_array(sorted((*summarised, *others), key=lambda one: (one["ended"], one["id"])))
 

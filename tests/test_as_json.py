@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
+from gleanings.listing import as_name
 from gleanings.summaries import Summary, fingerprint, store
 from tests.support import OWN, SESSION, Sandbox, record
 
@@ -86,6 +87,7 @@ class JsonTest(Sandbox):
                     "decisions": ["Use pens", "Count twice"],
                     "undone": [],
                 },
+                "no_summary": None,
             },
         )
         self.assertEqual(
@@ -101,6 +103,7 @@ class JsonTest(Sandbox):
                 "size": None,
                 "out_of_date": None,
                 "summary": None,
+                "no_summary": "missing",
             },
         )
 
@@ -114,7 +117,7 @@ class JsonTest(Sandbox):
             for one in found:
                 with self.subTest(one["id"], summarised=summarised):
                     self.assertIn("walrus", one.pop("extract"))
-                    del listed[one["id"]]["summary"]
+                    del listed[one["id"]]["summary"], listed[one["id"]]["no_summary"]
                     self.assertEqual(one, listed[one["id"]])
 
     def test_out_of_date(self) -> None:
@@ -151,14 +154,62 @@ class JsonTest(Sandbox):
         path.write_text("{}")
         _, _, err = self.run_command("ls")
         self.assertIn("summary not loaded", err)
-        self.assertEqual(len(self.printed("ls", code=1, err=err)), 2)
+        found = self.printed("ls", code=1, err=err)
+        self.assertEqual([one["no_summary"] for one in found], ["unreadable", "missing"])
+        self.assertEqual([one["summary"] for one in found], [None, None])
+
+    def test_a_folder_that_cannot_be_read_could_hold_any_summary(self) -> None:
+        folder = self.archive / "-made-up-other"
+        folder.mkdir()
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        _, _, err = self.run_command("ls")
+        found = self.printed("ls", code=1, err=err)
+        self.assertEqual([one["no_summary"] for one in found], ["unreadable", "unreadable"])
+
+    def session(self, digit: str, time: str, **others: object) -> str:
+        """Add a session that ended at a time, and return its id."""
+        id_ = f"{digit * 8}-0000-0000-0000-000000000000"
+        fields = {"sessionId": id_, "timestamp": time, "cwd": "/made/zoo"} | others
+        name = as_name(str(fields["cwd"]))
+        self.transcript(
+            record("user", f"message-{digit}", "a walrus", **fields), name=f"{name}/{id_}.jsonl"
+        )
+        return id_
+
+    def test_every_session_is_there_in_the_order_of_plain_ls(self) -> None:
+        nothing_said = self.session("7", "2025-12-02T00:00:00Z", isMeta=True)
+        self.session("8", "2025-12-02T00:00:00Z")  # they ended together, so the id decides
+        self.session("9", "2025-12-01T00:00:00Z")
+        self.summary()  # of a session that ended after those and before the last
+        found = self.printed("ls")
+        lines = [line for line in self.run_command("ls")[1].splitlines() if line[:2] == "20"]
+        self.assertEqual(len(found), 5)
+        for one, line in zip(found, lines, strict=True):
+            self.assertTrue(one["id"].startswith(line.split()[1]), (one["id"], line))
+        self.assertEqual(
+            [(one["id"], one["summary"]) for one in found if one["no_summary"] == "empty"],
+            [(nothing_said, None)],
+        )
+
+    def test_a_worktree_belongs_to_its_project_in_both(self) -> None:
+        self.session("8", "2025-12-02T00:00:00Z")
+        worktree = self.session("9", "2025-12-03T00:00:00Z", cwd="/made/zoo/.claude/worktrees/x")
+        # Claude Code's name for this one looks like a worktree's, but its directory tells.
+        alike = self.session("7", "2025-12-04T00:00:00Z", cwd="/made/zoo/_claude/worktrees/y")
+        self.harvest()
+        for arguments in (("ls",), ("search", "walrus")):
+            projects = {one["id"]: one["project"] for one in self.printed(*arguments)}
+            self.assertEqual(projects[worktree], "/made/zoo")
+            self.assertEqual(projects[alike], "/made/zoo/_claude/worktrees/y")
 
     def test_only_strays_is_an_empty_array(self) -> None:
         self.summary()
         with closing(sqlite3.connect(self.home / "gleanings.db")) as database, database:
             database.execute("DELETE FROM sessions")
         self.assertIn("1 more is for sessions not in the database", self.run_command("ls")[1])
-        self.assertEqual(self.printed("ls", code=1), [])
+        said = "1 summary is for sessions not in the database\n"
+        self.assertEqual(self.printed("ls", code=1, err=said), [])
 
     def test_it_replaces_the_longer_formats(self) -> None:
         for long in ("-l", "-ll"):

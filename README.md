@@ -213,10 +213,10 @@ for `gleanings ls`. Neither sends anything.
 ### Output for scripts
 
 `ls` and `search` take `--json`, and then print one JSON array with an object for each session. For example, with
-[jq](https://jqlang.org), this gives the ids of the week's sessions that have no summary:
+[jq](https://jqlang.org), this gives the ids of the week's sessions that are still to be summarised:
 
 ```bash
-gleanings ls --since 7d --json | jq -r '.[] | select(.summary == null) | .id'
+gleanings ls --since 7d --json | jq -r '.[] | select(.no_summary == "missing") | .id'
 ```
 
 Each object has these fields. Any that isn't known, or that the session doesn't have, is `null`:
@@ -230,13 +230,16 @@ Each object has these fields. Any that isn't known, or that the session doesn't 
 | `headline` | its summary's headline |
 | `started`, `ended` | when, in UTC, such as `2026-01-14T09:30:00.000Z` |
 | `size` | the size of its transcript, in bytes |
-| `out_of_date` | `true` if the session has gone on since its summary, `false` if not, and `null` without a summary |
+| `out_of_date` | `true` if the session has gone on since its summary, `false` if not, and `null` if `summary` would be |
 | `summary` | in `ls` only: an object with `created`, `model`, `goal`, `outcome`, `decisions` and `undone`, the last two as arrays |
+| `no_summary` | in `ls` only: why `summary` is `null`. `missing` if none has been written, `empty` if nothing was said in the session, and `unreadable` if it has one that can't be read, or could have in a folder that can't be |
 | `extract` | in `search` only: the matching extract, on one line |
 
-The order is the same as without `--json`. Texts are whole and as they were, control characters included, except the
-extract. Problems still go to stderr, and the exit code is the same. If nothing is found, the array is empty and the
-exit code is 1. `ls --json` can't be used with `-l`, as it already gives everything.
+The order is the same as without `--json`. Texts are whole and as they are in the database, with known kinds of
+credential masked and control characters kept. Only the extract is cut. Problems still go to stderr, and so does the
+number of summaries for sessions that aren't in the database. The exit code is the same, though in a pipe the shell
+gives that of the last command. If nothing is found, the array is empty and the exit code is 1. `ls --json` can't be
+used with `-l`, as it already gives everything.
 
 ## Show a session
 
