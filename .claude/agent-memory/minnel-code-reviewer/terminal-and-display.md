@@ -38,6 +38,9 @@ each still applies before citing it.
   failed no test, as the made-up sessions were in order already. Nor did losing the worktree's project in
   `describe_results`. Also check that a null for "unread" can be told from one for "none", and that
   "as they were" allows for masking.
+  Fixed in 125d0de (re-run of 2026-12-30, c35fda5..deb1dfa): each of these now fails a test. `ls` reads
+  summaries from their files and `search` from the database, so the two can differ until the next
+  harvest: check any text that says what both give.
 
 **Why:** the project's own test command is run by hand in a terminal, where these show up.
 
