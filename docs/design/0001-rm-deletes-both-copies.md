@@ -37,8 +37,9 @@ listed above the project's first question. Nothing is deleted until the question
 Amended 2026-12-30: `--since` and `--until` can choose the sessions too, alone or with `--project`, by the day they
 ended. They are those that `ls` lists for the same options, and `rm` prints the days. It can't tell the day of a session
 that the database lacks. With a project it names those in a folder that fits. Without one it only counts them, as they
-can be many, and nothing says that they were meant. With `--until`, it leaves out any session whose transcript has
-changed since the last `harvest`, as it may have ended later than the database says.
+can be many, and nothing says that they were meant. With `--until`, it leaves out any session with a
+transcript, or a subagent's, that the archive or the database doesn't have the latest of, as it may have ended later than
+the database says.
 
 ## Consequences
 

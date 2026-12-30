@@ -24,6 +24,7 @@ from gleanings.listing import as_name, counted, find_folders, home_project
 from gleanings.outcome import Outcome, in_units, shorten, visible
 from gleanings.search import names
 from gleanings.selection import CHOSEN, parameters
+from gleanings.transcripts import is_transcript
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ID_LENGTH = 36
@@ -149,19 +150,22 @@ def find_plans(beside: Path, chosen: Collection[str]) -> list[Path]:
     return [path for path in found if path.name.partition(".")[0][-ID_LENGTH:] in chosen]
 
 
-def sizes(path: Path) -> list[int]:
-    """The size of a file, or of each file in a folder. Raises OSError if one can't be read."""
+def files_below(path: Path) -> Iterator[Path]:
+    """A file, or each file in a folder. Raises OSError if one can't be read."""
 
     def stop(error: OSError) -> None:
         raise error
 
     if not stat.S_ISDIR(path.lstat().st_mode):
-        return [path.lstat().st_size]
-    return [
-        (Path(folder) / name).lstat().st_size
-        for folder, _, files in os.walk(path, onerror=stop)
-        for name in files
-    ]
+        yield path
+        return
+    for folder, _, files in os.walk(path, onerror=stop):
+        yield from (Path(folder) / name for name in files)
+
+
+def sizes(path: Path) -> list[int]:
+    """The size of a file, or of each file in a folder. Raises OSError if one can't be read."""
+    return [file.lstat().st_size for file in files_below(path)]
 
 
 def recall(path: Path, sessions: Iterable[str]) -> dict[str, Known | None]:
@@ -221,16 +225,30 @@ def in_folders(named: Named, project: str, roots: Collection[Path]) -> frozenset
     return sessions(Named((), fitting(named.originals), fitting(named.copies), ()))
 
 
-def unharvested(named: Named, source: Path, archive: Path) -> frozenset[str]:
-    """The sessions with a transcript that is new or has changed since the last harvest, by the test
-    that harvest skips files with. So the database may not have the day that they ended."""
+def unharvested(named: Named, source: Path, archive: Path, path: Path) -> frozenset[str]:
+    """The sessions with a transcript, a subagent's included, that harvest would copy, or with a copy
+    that the database hasn't loaded. So it may not have the day that they ended.
 
-    def is_copied(path: Path) -> bool:
-        return is_current(copy_path(archive, path.relative_to(source)), path.lstat())
+    The transcripts come first, then the copies. As a harvest goes the same way, one that runs
+    meanwhile can't hide a session from both. Read the days after this, for the same reason."""
 
-    transcripts = (path for path in named.originals if path.suffix == ".jsonl")
-    late = (owner(path.name) for path in transcripts if not is_copied(path))
-    return frozenset(filter(None, late))
+    def is_waiting(transcript: Path) -> bool:
+        found, name = transcript.lstat(), transcript.relative_to(source)
+        return (
+            stat.S_ISREG(found.st_mode)  # harvest copies nothing else
+            and is_transcript(name)
+            and not is_current(copy_path(archive, name), found)
+        )
+
+    late = [
+        owner(original.name)
+        for original in named.originals
+        if any(map(is_waiting, files_below(original)))
+    ]
+    with closing(database.open_to_read(path)) as opened:
+        unloaded, _ = database.find_new(archive, opened)
+    names = (next(filter(None, map(owner, Path(copy.name).parts)), None) for copy in unloaded)
+    return frozenset(filter(None, (*late, *names)))
 
 
 def was_loaded(path: Path) -> bool:

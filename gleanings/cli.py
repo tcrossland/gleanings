@@ -83,8 +83,8 @@ NOT_LOADED = (
     "session, so look at their files before you delete them by id"
 )
 CHANGED = (
-    "left out, as their transcripts are new or have changed since the last harvest, so they may have "
-    "ended after the day given: {}. Run harvest first"
+    "left out, as the database doesn't have the latest of their transcripts, so they may have "
+    "ended after the day given: {}. Run harvest first. If it can't load one, it says why"
 )
 NO_DAY = (
     "other session has files but isn't in the database, so the day it ended isn't known",
@@ -697,22 +697,23 @@ def pick_matching(
         (options.since, options.until),
         describe_choice(options),
     )
+    roots = (options.source, copies)
+    # Only --until needs this, as a session can't have ended earlier than the database says.
+    needed = options.until != date.max
     try:
+        # Asked before the days are read, or a harvest in between could hide a session.
+        late = removing.unharvested(every, *roots, path) if needed else frozenset()
         listed, loaded = removing.matching(path, project or "", *days), removing.known_ids(path)
         ended_then = removing.matching(path, "", *days)
     except (database.Unusable, sqlite3.Error) as error:
         raise Refused(f"can't tell which sessions match {choice}: {error}") from error
     ids = removing.sessions(every)
     without = [session for session in listed if session not in ids]
-    roots = (options.source, copies)
     in_folders = () if project is None else removing.in_folders(every, project, roots)
     others = sorted(set(in_folders).difference(listed))
-    # Only --until needs this, as a session can't have ended earlier than the database says.
-    until = options.until != date.max
-    late = removing.unharvested(every, *roots).intersection(listed) if until else frozenset()
     reasons = (
         (f"left out: {NO_FILES}", without),
-        (CHANGED, sorted(late)),
+        (CHANGED, [session for session in listed if session in late]),
         (NOT_LISTED, [session for session in others if session in ended_then]),
         (NOT_LOADED, [session for session in others if session not in loaded]),
     )

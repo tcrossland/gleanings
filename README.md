@@ -318,7 +318,8 @@ range can take in most of your sessions, so read the list before you use `--yes`
 are left out, as the day they ended isn't known. Without `--project`, `rm` only says how many there are.
 
 Run `harvest` before you use `--until`. `rm` leaves out any session that has gone on since the last one, as it may have
-ended later than the database says. It names those, and exits with 1.
+ended later than the database says. It names those, and exits with 1. If one is still named after a `harvest`, that
+couldn't load it, and says why.
 
 To choose in any other way, pass on ids. If they come from `xargs`, `-i` needs its `-o`, or there is nobody to ask.
 

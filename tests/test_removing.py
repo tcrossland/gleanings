@@ -896,8 +896,9 @@ class RemovingTest(Sandbox):
         self.transcript(moved, name=f"-made-elsewhere/{first}.jsonl")  # which has no copy
         before = self.files()
         said = (
-            "left out, as their transcripts are new or have changed since the last harvest, so they "
-            f"may have ended after the day given: {OWN}, {first}. Run harvest first\n"
+            "left out, as the database doesn't have the latest of their transcripts, so they may "
+            f"have ended after the day given: {OWN}, {first}. Run harvest first. If it can't load "
+            "one, it says why\n"
         )
         code, out, err = self.rm("--until", "2026-01-03", "--yes")
         self.assertEqual((code, err), (1, said))
@@ -911,6 +912,80 @@ class RemovingTest(Sandbox):
         self.harvest()
         self.assertIn("no session to delete", self.refused("rm", "--until", "2026-01-03"))
         self.assertIn(OWN, self.rm("--until", "2026-01-09")[1])
+
+    def go_on(self, id_: str = OWN, aside: str = "") -> None:
+        """Add a message to a session or its subagent, from days after the others."""
+        said = record(
+            "user", f"later-{id_}", "more", sessionId=id_, timestamp="2026-01-09T00:00:00Z"
+        )
+        with (self.source / PROJECT / f"{id_}{aside}.jsonl").open("ab") as transcript:
+            transcript.write(json.dumps(said).encode() + b"\n")
+
+    def assert_left(self, *ids: str) -> None:
+        """Some sessions are left out by their day, and nothing of them is deleted."""
+        kept = {name: at for name, at in self.files().items() if any(map(name.count, ids))}
+        code, _, err = self.rm("--until", "2026-01-03", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn(f"after the day given: {', '.join(ids)}. Run harvest first", err)
+        after = self.files()
+        self.assertEqual({name: after.get(name) for name in kept}, kept)
+
+    def test_session_whose_subagent_has_gone_on_is_left(self) -> None:
+        self.running()
+        self.go_on(aside="/subagents/agent-a")
+        self.assert_left(OWN)
+
+    def test_sessions_that_were_copied_but_not_loaded_are_left(self) -> None:
+        self.running()
+        third = OWN.replace("1", "3")
+        self.session(third)
+        self.harvest()
+        self.go_on()
+        self.go_on(third, "/subagents/agent-a")
+        cut = mock.patch("gleanings.database.update", side_effect=KeyboardInterrupt)
+        with cut, self.assertRaises(KeyboardInterrupt):
+            self.run_command("harvest")
+        self.assert_left(OWN, third)
+
+    def test_harvest_that_runs_while_sessions_are_chosen_hides_none(self) -> None:
+        self.running()
+        steps = (
+            (removing, "unharvested"),
+            (database, "find_new"),
+            (removing, "known_ids"),
+            (removing, "matching"),
+        )
+        for number, (module, name) in enumerate(steps, 3):
+            with self.subTest(name):
+                id_, step, harvests = OWN.replace("1", str(number)), getattr(module, name), []
+                self.session(id_)
+                self.session(OTHER)
+                self.harvest()
+                self.go_on(id_)
+
+                def after_a_harvest(
+                    *given: object,
+                    step: Callable[..., object] = step,
+                    harvests: list[bool] = harvests,
+                ) -> object:
+                    if not harvests:
+                        harvests.append(True)
+                        self.harvest()
+                    return step(*given)
+
+                before = (self.source / PROJECT / f"{id_}.jsonl").read_bytes()
+                with mock.patch.object(module, name, after_a_harvest):
+                    self.rm("--until", "2026-01-03", "--yes")
+                self.assertTrue(harvests)
+                self.assertEqual((self.source / PROJECT / f"{id_}.jsonl").read_bytes(), before)
+                self.assertFalse(list(self.root.rglob(f"*{OTHER}*")))
+
+    def test_leftovers_in_a_session_s_folder_do_not_hold_it_back(self) -> None:
+        self.running()
+        folder = self.source / PROJECT / OWN
+        (folder / "tool-results" / "c.jsonl").write_text("{}")  # output, which isn't loaded
+        (folder / "subagents" / "link.jsonl").symlink_to(self.root / "elsewhere.jsonl")
+        self.assertIn(OWN, self.removed("--until", "2026-01-03"))
 
     def test_sessions_of_a_project_that_ended_on_other_days_are_not_named(self) -> None:
         lost = OWN.replace("1", "7")
