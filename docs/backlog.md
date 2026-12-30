@@ -14,7 +14,6 @@ active plan's file, and reads "(none — no active plan)" when no plan is live.
 - (none — no active plan)
 
 ## Next
-- [ ] Close the other gaps that the reviews of `rm` left: say so when a session is left with only its row in the database, and test the branches that can be broken unnoticed — fix — value: L, effort: L — why now: it is quick, and the code is fresh. None of them deletes the wrong thing. [The plan](plans/archive/0.3.0.md) lists them under its reviews
 - [ ] `rm --since` and `--until`, as `ls` has them, with `--project` or alone — feat — value: M, effort: L — why now: `rm --project` already chooses with the same filter, so little is left to do. Until then, `ls --until` can be piped to `rm`. A way to keep some sessions for good can wait until it is needed
 - [ ] Make a whole path given to `--project` find all of that project's sessions, in `ls`, `search`, `summarise` and `rm`: it is compared with the directory that a session was last in, and with Claude Code's name for the project, which has `-` for `/`, so it misses sessions that ended in another directory — fix — value: M, effort: M — why now: `rm --project "$PWD"` is the natural thing to type. It comes after the other work on `rm`, as the last part of the path finds them, and `rm` names those it leaves out. On 2026-12-30 it missed 22 of 627 sessions, in 5 projects. It changes what four commands choose, one of which deletes, so it needs a review of its own
 

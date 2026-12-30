@@ -44,7 +44,8 @@ SELECT id FROM sessions WHERE id IN (
 
 HELD = """
 SELECT (SELECT count(*) FROM messages WHERE session = :id)
-    + (SELECT count(*) FROM calls WHERE session = :id)
+    + (SELECT count(*) FROM calls WHERE session = :id),
+    EXISTS (SELECT 1 FROM sessions WHERE id = :id)
 """
 
 
@@ -227,11 +228,14 @@ def still_held(path: Path, sessions: Iterable[str]) -> tuple[str, ...]:
     """A line for each of some deleted sessions that the database still has something of."""
     with closing(database.open_to_read(path)) as opened:
         held = [(one, *opened.execute(HELD, {"id": one}).fetchone()) for one in sessions]
+    others = "the transcripts of other sessions, forked or resumed from it,"
     return tuple(
-        f"{session} can still be found: the transcripts of other sessions, forked or resumed from "
-        f"it, hold {number} of its messages and tool calls"
-        for session, number in held
+        f"{session} can still be found: {others} hold {number} of its messages and tool calls"
         if number
+        # Such as when all that they repeat of it came from the session that it was made from.
+        else f"{session} is still listed, with its title if it had one: {others} name it"
+        for session, number, listed in held
+        if number or listed
     )
 
 
@@ -371,6 +375,17 @@ def questions(
         if len(group.sessions) > 1 and not shared[group.sessions[0]]
     }
     each = {session: describe_one(session, named, known[session]) for session in order}
+    project = {session: group.sessions for group in groups for session in group.sessions}
+
+    def kept(session: str, chosen: Collection[str]) -> list[str]:
+        """Sessions of its project that were kept, and share text with any that come after it."""
+        at = project[session].index(session)
+        later = set(project[session][at + 1 :])
+        return [
+            one
+            for one in project[session][:at]
+            if one not in chosen and later.intersection(related_left(known[one], ()))
+        ]
 
     def show(session: str, chosen: Collection[str]) -> str:
         def related(those: Iterable[str], who: str) -> tuple[str, ...]:
@@ -386,7 +401,13 @@ def questions(
         return printable(
             (
                 *(["\n    ".join((heading, *above))] if heading else []),
-                "\n    ".join((each[session], *beside)),
+                "\n    ".join(
+                    (
+                        each[session],
+                        *beside,
+                        *describe_related(kept(session, chosen), "some of the rest share"),
+                    )
+                ),
             )
         )
 

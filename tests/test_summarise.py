@@ -82,7 +82,8 @@ class SummariseTest(WithClaude):
         self.assertIn("Use pens", self.run_command("search", "pens")[1])
         (path,) = self.archive.rglob("*.summary.json")
         self.assertEqual(path.parent, self.copy().parent)
-        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        for made in (path, self.home / ".summarising"):
+            self.assertEqual(made.stat().st_mode & 0o077, 0)
 
     def test_headline_is_stored(self) -> None:
         self.replies(walrus=reply(answer() + "\nHEADLINE: Count the walruses"))

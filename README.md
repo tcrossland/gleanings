@@ -282,8 +282,8 @@ them. These are the answers, in capitals or not:
 | `q`, `quit` | Keeps it and all that follow. What you said yes to before still goes |
 | anything else, or just Enter | Keeps it |
 
-Nothing is deleted until the questions end. Ctrl-C at a question deletes nothing at all, whatever you answered before. A
-single session is deleted only by `y` or `yes`.
+Nothing is deleted until the questions end. Ctrl-C at a question deletes nothing at all, whatever you answered before. But
+the end of the input, such as Ctrl-D, counts as `q`. A single session is deleted only by `y` or `yes`.
 
 To choose a project's sessions, give `--project` instead of ids:
 

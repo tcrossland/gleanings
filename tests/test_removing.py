@@ -9,13 +9,14 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
 from gleanings import claude, database, removing
 from gleanings.summaries import Summary, store
-from tests.support import OWN, SESSION, Sandbox, record, snapshot
+from tests.support import OWN, SESSION, Sandbox, call, record, snapshot
 
 OTHER = "22222222-2222-2222-2222-222222222222"
 PROJECT = SESSION.partition("/")[0]
@@ -134,6 +135,7 @@ class RemovingTest(Sandbox):
         ):
             (folder / name).write_bytes(b"old")
         out = self.removed(OWN)
+        self.assertIn("\nDeleting 1 session, then building the database again.\n", out)
         self.assertEqual(self.files(), kept)
         self.assertRegex(
             out, r"\n1 session deleted, \d+ files deleted, \d+ loaded into the database\n$"
@@ -500,6 +502,19 @@ class RemovingTest(Sandbox):
         out = self.answering("y\na\n", fork, one, two)[1]
         self.assertNotIn("some of them", out)
 
+    def test_sessions_that_were_kept_are_named_again_before_all(self) -> None:
+        self.running()
+        one, two, three, four = (OWN.replace("1", n) for n in "3456")
+        for id_ in (one, two, four):
+            self.session(id_, "-made-zoo")
+        self.resumed(three, "-made-zoo", one)
+        self.harvest()
+        text = f"    Text some of the rest share with these stays in them: {one}\n"
+        out = self.answering("n\nn\nn\nn\n", one, two, three, four)[1]
+        self.assertEqual(out.count("some of the rest"), 1)
+        self.assertTrue(out.partition(text)[2].startswith(f"Delete {two[:8]} (2 of 4)"))
+        self.assertNotIn("some of the rest", self.answering("y\na\n", one, two, three, four)[1])
+
     def test_a_name_that_stands_for_two_folders_is_two_projects(self) -> None:
         self.running()
         one, two = (OWN.replace("1", n) for n in "34")
@@ -561,7 +576,8 @@ class RemovingTest(Sandbox):
                 code, _, err = self.rm("-i", OWN, OTHER)
                 self.assertEqual(code, 0)
                 self.assertRegex(
-                    err, rf"\AThe input ended before an answer about {last}, .* -o\.\n\Z"
+                    err,
+                    rf"\AThe input ended before an answer about {last}, .* yes to still go\. .* -o\.\n\Z",
                 )
                 self.assertEqual({id_ for (id_,) in self.rows("SELECT id FROM sessions")}, left)
 
@@ -930,6 +946,15 @@ class RemovingTest(Sandbox):
         self.removed(OWN)
         self.assertEqual([path.name for path in (usual / "file-history").iterdir()], [OTHER])
 
+    def test_file_history_is_found_beside_a_link_in_the_folder_that_claude_uses(self) -> None:
+        own = self.root / "config"
+        own.mkdir()
+        (own / "projects").symlink_to(self.source)
+        self.history.rename(own / "file-history")
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(own)):
+            self.removed(OWN)
+        self.assertEqual([path.name for path in (own / "file-history").iterdir()], [OTHER])
+
     def test_what_it_makes_is_private(self) -> None:
         os.umask(0o022)  # as harvest has already changed it in this process
         self.removed(OWN)
@@ -953,6 +978,34 @@ class RemovingTest(Sandbox):
                 self.assertIn(f"can't read {closed}", self.refused("rm", OWN, "--yes"))
             closed.chmod(0o700)
             self.assertTrue((self.source / SESSION).exists())
+
+    def test_folder_of_a_session_that_cannot_be_read_stops_it(self) -> None:
+        closed = self.source / PROJECT / OWN / "subagents"
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        self.assertIn(f"can't read {closed}", self.refused("rm", OWN))
+
+    def test_what_changed_while_it_was_asking_stops_it(self) -> None:
+        self.running()
+        away, link = self.root / "away", self.source / PROJECT / f"{OWN}.txt"
+        before = self.files()
+        for change, undo, expected in (
+            (
+                lambda: self.archive.rename(away),
+                lambda: away.rename(self.archive),
+                "there is no archive at",
+            ),
+            (lambda: link.symlink_to(away), link.unlink, f"{link} is a symlink"),
+        ):
+
+            def answer(_: str, change: Callable[[], object] = change) -> str:
+                change()
+                return "y"
+
+            with self.subTest(expected), mock.patch("builtins.input", answer):
+                self.assertIn(expected, self.refused("rm", "-i", OWN))
+            undo()
+            self.assertEqual(self.files(), before)
 
     def test_it_waits_for_no_harvest(self) -> None:
         with (self.home / ".lock").open("w") as lock:
@@ -1035,6 +1088,7 @@ class RemovingTest(Sandbox):
             disk.rename(away)
             before = snapshot(self.source), snapshot(self.history), snapshot(away)
             with self.subTest(name):
+                self.assertIn(f"at {disk / name}", self.refused("rm", OWN))  # nor is it listed
                 said = self.refused("rm", OWN, "--yes")
                 self.assertIn(f"at {disk / name}", said)
                 self.assertIn("If its disk is away, connect it", said)
@@ -1111,12 +1165,58 @@ class RemovingTest(Sandbox):
         self.assertIn(OWN, self.run_command("search", "resumed")[1])
         for given in (OWN, OWN[:8]):
             said = self.refused("rm", given, "--yes")
-            self.assertIn(f"no files are named after {OWN}, though the database has text", said)
+            self.assertIn(
+                f"no files are named after {OWN}, though the database has something", said
+            )
         self.removed(OTHER)
         self.assertEqual(self.rows("SELECT id FROM sessions"), [])
+
+    def test_it_says_when_a_call_is_still_held(self) -> None:
+        self.running()
+        self.transcript(
+            call("one", "Bash", command="ls") | {"sessionId": OWN},
+            record("user", "new", "said after that", sessionId=OTHER),
+            name=f"{PROJECT}/{OTHER}.jsonl",
+        )
+        self.harvest()
+        # The record is a message, without text, and what it ran is a call.
+        self.assertIn("hold 2 of its messages and tool calls", self.rm(OWN, "--yes")[2])
+
+    def test_it_says_when_the_session_is_still_listed(self) -> None:
+        self.running()
+        third = OWN.replace("1", "3")
+        made_from = [{"type": "claude_code_session", "via": "fork", "id": OTHER}]
+        told = {"type": "derived-from", "sessionId": OWN, "sessions": made_from}
+        first = record("user", "first", "said in the first")
+        self.transcript(first | {"sessionId": OTHER}, name=f"{PROJECT}/{OTHER}.jsonl")
+        self.transcript(told, first, record("user", "own", "said in its fork"))
+        self.transcript(
+            told,
+            first,
+            {"type": "custom-title", "sessionId": OWN, "customTitle": "A secret title"},
+            record("user", "new", "said in the fork of that", sessionId=third),
+            name=f"{PROJECT}/{third}.jsonl",
+        )
+        self.harvest()
+        code, out, err = self.rm(OWN, "--yes")
+        self.assertEqual(code, 0)
+        self.assertIn("1 session deleted", out)
+        self.assertRegex(err, rf"\A{OWN} is still listed, with its title if it had one: .*\n\Z")
+        self.assertFalse(self.rows(f"SELECT * FROM messages WHERE session = '{OWN}'"))
+        self.assertIn("A secret title", self.run_command("ls")[1])
+        self.assertIn(f"no files are named after {OWN}", self.refused("rm", OWN, "--yes"))
+        self.removed(third)
+        self.assertNotIn("A secret title", self.run_command("ls")[1])
 
     def test_no_control_characters_are_printed(self) -> None:
         self.summary(headline="Red \x1b[31m")
         self.write(f"-a\x1b[31mb/{OWN}.jsonl", b"{}\n")
         self.harvest()
         self.assertNotIn("\x1b", self.rm(OWN)[1])
+        odd = self.root / "home\x1b[31m"
+        self.home.rename(odd)
+        self.home = odd
+        (odd / "gleanings.db").unlink()
+        said = self.rm(OWN)[2]
+        self.assertIn("can't say more about them: no database at ", said)
+        self.assertNotIn("\x1b", said)

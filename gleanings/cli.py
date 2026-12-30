@@ -70,7 +70,7 @@ NARROWEST, WIDEST = 40, 100  # columns, for text that is wrapped
 NAMED = 5  # sessions, when an id fits several
 AS_JSON = "print a JSON array for scripts, with an object for each session"
 NO_FILES = (
-    "no files are named after {}, though the database has text of it. "
+    "no files are named after {}, though the database has something of it. "
     "That most likely came from the transcript of a session forked or resumed from it"
 )
 NOT_LISTED = (
@@ -560,7 +560,7 @@ def ask_about(session: str, question: str, details: str, letters: Mapping[str, s
         print()
         print(
             f"The input ended before an answer about {session}, so it is kept, and so are any after "
-            "it. If this was run by xargs, give that -o.",
+            "it. Any that you said yes to still go. If this was run by xargs, give that -o.",
             file=sys.stderr,
         )
         return "q"
