@@ -20,6 +20,9 @@ before citing it.
   In the review of `privateKey` (2026-12-30, 5ecf853..9b8633b) a base64 value whose JSON writes `/` as
   `\/` was masked only up to its first slash. Use a value with a real key's fixed prefix. A repeat of
   backslashes in a fix needs a bound, as the name's pattern before it also takes backslashes.
+  In the re-run (2026-12-30, 9b8633b..616f65e) the fix covered named values only. The same `\/` still
+  cut short, or hid from the pattern, a Bearer value, a password in a URL, a Slack webhook, `whsec_`
+  and a cut-short private key. When one pattern is fixed, try the same text on every other pattern.
 - **What a masking change does to real data.** Run the new `mask` over the stored text, read-only, and
   print only counts: how many messages, calls and summarised conversations change.
 - **Masking patterns that hang.** Fixes to a pattern can add nested repeats that match the same text
@@ -44,6 +47,8 @@ before citing it.
   leftover `.new` database.
   In the review of plurals in "us" (2026-12-29, 38e32df..8de5914), neither did replacing `sum(words.score)`
   in `search.FIND` with `min`, nor dropping the cap of 1 in `search.matches`. Revert ranking rules too.
+  In the re-run of 2026-12-30, neither did taking the escaped slash out of either lookahead in
+  "named value". Revert each lookahead by itself: a value with a digit and a letter early passes both.
 - **Private words in the plan.** Deviations about searches of real sessions can quote them. Read
   new plan lines against "Never commit real transcript text". Don't quote them in a note either.
 
