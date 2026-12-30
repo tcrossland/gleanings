@@ -767,7 +767,8 @@ class RemovingTest(Sandbox):
         here, ended_elsewhere, moved = (OWN.replace("1", n) for n in "567")
         for id_, folder in ((here, "/made/zoo"), (ended_elsewhere, "/elsewhere")):
             said = record("user", f"message-{id_}", "walrus", sessionId=id_, cwd=folder)
-            self.transcript(said, name=f"-made-zoo/{id_}.jsonl")
+            # Not "-made-zoo", as then the second would be taken to be in /made/zoo, like the first.
+            self.transcript(said, name=f"-made-Zoo/{id_}.jsonl")
         self.session(moved, "-made-aquarium")
         last = "2026-01-04T00:00:00Z"
         said = record("user", "moved", "bye", sessionId=moved, timestamp=last)
