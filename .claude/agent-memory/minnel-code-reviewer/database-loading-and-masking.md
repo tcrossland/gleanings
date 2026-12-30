@@ -17,6 +17,11 @@ before citing it.
   modification time, which moves when an old session goes on.
 - **Masking tails.** A pattern can match and still leave the end of the secret behind. Probe with
   `&`, `@`, `,`, `;`, quotes and escaped JSON inside the value, and assert that no part of it is left.
+  In the review of `privateKey` (2026-12-30, 5ecf853..9b8633b) a base64 value whose JSON writes `/` as
+  `\/` was masked only up to its first slash. Use a value with a real key's fixed prefix. A repeat of
+  backslashes in a fix needs a bound, as the name's pattern before it also takes backslashes.
+- **What a masking change does to real data.** Run the new `mask` over the stored text, read-only, and
+  print only counts: how many messages, calls and summarised conversations change.
 - **Masking patterns that hang.** Fixes to a pattern can add nested repeats that match the same text
   two ways. In the re-run (2026-12-29, 2c803cc..f5c8eaa) the header lines of a cut-short private key
   took exponential time on `word: word: word:`, which hung `harvest` with its lock held. Time each
