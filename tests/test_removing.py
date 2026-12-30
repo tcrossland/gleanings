@@ -921,15 +921,17 @@ class RemovingTest(Sandbox):
         with (self.source / PROJECT / f"{id_}{aside}.jsonl").open("ab") as transcript:
             transcript.write(json.dumps(said).encode() + b"\n")
 
-    def assert_left(self, *ids: str) -> None:
-        """Some sessions are left out by their day, and nothing of them is deleted."""
+    def assert_left(self, *ids: str, copied: bool = False) -> None:
+        """Some sessions are left out by their day, and nothing of them is deleted. If a harvest runs
+        meanwhile, it may have copied them again."""
         kept = {name: at for name, at in self.files().items() if any(map(name.count, ids))}
         code, _, err = self.rm("--until", "2026-01-03", "--yes")
         self.assertEqual(code, 1)
         self.assertIn(f"after the day that it gives: {', '.join(ids)}. Run harvest first", err)
         after = self.files()
         self.assertLessEqual(set(kept), set(after))
-        kept = {name: at for name, at in kept.items() if not name.startswith("home/")}
+        if copied:
+            kept = {name: at for name, at in kept.items() if not name.startswith("home/")}
         self.assertEqual({name: after[name] for name in kept}, kept)
 
     def test_session_whose_subagent_has_gone_on_is_left(self) -> None:
@@ -997,7 +999,7 @@ class RemovingTest(Sandbox):
             return found
 
         with mock.patch("gleanings.database.find_new", then_a_harvest):
-            self.assert_left(OWN)
+            self.assert_left(OWN, copied=True)
         self.assertTrue(harvests)
 
     def test_nothing_goes_if_a_session_goes_on_after_it_was_chosen(self) -> None:

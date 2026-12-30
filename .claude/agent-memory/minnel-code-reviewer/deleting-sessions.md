@@ -21,7 +21,6 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   in `cli.run_summarise`, with two real processes: a stand-in `claude` that sleeps, and prints `[]` for `agents`.
 - **Which Claude Code is asked.** `claude.own_folder` has to be the folder deleted from.
 - **Lists of what stays.** Compare them with Claude Code's documentation, under "Application data".
-- **Untested branches** named by the first reviews each have a test since bb915ad.
 
 - **Choosing by project** (2026-12-30, 4d14761..66a2c35, fixed in the commit after). `removing.unloaded` compared a
   matching folder with every id in the database, not with those that matched, so a session left out was silent. The
@@ -48,7 +47,8 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   `listed` in `pick_matching`. To test an order, stop a harvest between its copying and loading (`database.update`
   raising KeyboardInterrupt): a whole harvest hides nothing. The second check can hide a mistake in the first, so
   look at which of the two spoke.
-  On the real archive no session's day came from another session's transcript, or was behind records not understood.
+  The re-run (ea8ba57..d678e49) broke each check and each order in turn, and a test failed every time. Still silent: with
+  `--project` and `--since`, a late session in a fitting folder that `ls` puts elsewhere, with a day before `--since`.
 
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
 
