@@ -12,6 +12,7 @@ from gleanings import claude, digest
 from gleanings.digest import Digest, Item, accept, describe_digest, gaps, without_temporary
 from gleanings.listing import Bare, Entry, Listing, Project
 from gleanings.outcome import PLAIN
+from gleanings.status import RECORD
 from gleanings.summaries import Summary, Unread, fingerprint
 from tests.support import OWN, WithClaude, record, reply, snapshot
 
@@ -160,6 +161,10 @@ class AcceptTest(unittest.TestCase):
             with self.subTest(text):
                 found = accept(f"PROJECT 1\nDONE: x\nOPEN:\n- {text}", LISTING)
                 self.assertEqual(found.open, (expected,))
+
+    def test_an_id_repeated_without_end(self) -> None:
+        found = accept(f"PROJECT 1\nDONE: x\nOPEN:\n- fish{' [11111111]' * 2_000}", LISTING)
+        self.assertEqual(found.open, (Item("fish", ("11111111",)),))
 
     def test_no_escape_code_is_left_in_it(self) -> None:
         found = accept("PROJECT 1\nDONE: x\x1b[1my\nOPEN:\n- fish\x1b[1m [11111111]", LISTING)
@@ -354,6 +359,17 @@ class DigestTest(WithClaude):
         self.assertEqual((code, err), (0, "cost, as claude reports it: $0.02\n"))
         self.assertIn("Last harvest: ", out)
         self.assertNotIn("Not archived", out)
+
+    def test_a_record_of_the_last_harvest_that_cannot_be_read(self) -> None:
+        (self.home / RECORD).chmod(0)
+        for gone in (False, True):
+            if gone:
+                shutil.rmtree(self.source)
+            with self.subTest(gone=gone):
+                code, out, err = self.digest()
+                self.assertEqual(code, 1)
+                self.assertIn("the time of the last harvest can't be read", err)
+                self.assertIn("Last harvest: not known", out)
 
     def test_a_temporary_folder_is_left_out_unless_it_is_named(self) -> None:
         self.transcript(

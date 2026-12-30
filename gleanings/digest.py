@@ -191,10 +191,9 @@ def as_item(text: str, known: Collection[str]) -> Item:
 def without_ids(text: str, known: Collection[str]) -> str:
     """An item without the ids at its end. Any before that stay, as the words round them may need
     them."""
-    found = LAST_SOURCES.search(text)
-    if not (found and known_in(found[1], known)):
-        return text
-    return without_ids(text[: found.start()], known)
+    while (found := LAST_SOURCES.search(text)) and known_in(found[1], known):
+        text = text[: found.start()]
+    return text
 
 
 def accept(answer: str, listing: Listing) -> Digest:
