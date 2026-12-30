@@ -9,9 +9,8 @@ Found in the review of `rm` (2026-12-29, 6d405e8..1b5a01f). The first six were f
 reviewed on 2026-12-30. What to look for if that code changes, and what was still open then:
 
 - **Success is claimed, not checked.** A resumed or forked transcript can hold records under the old
-  session's id. `removing.still_held` now counts messages and calls in the rebuilt database. It misses a
-  session that has only a row in `sessions`, its messages having gone to another: `ls` still lists it.
-  None of 622 sessions in the real database was like that.
+  session's id. `removing.still_held` now counts messages and calls in the rebuilt database. Since bb915ad
+  (2026-12-30) it also reports one with only a row in `sessions`, which `ls` lists with its title.
 - **"Not there" taken for "never made".** `cli.refuse_if_away` catches dangling links and a database
   without an archive. An archive folder that exists but is empty, as an unmounted mount point is, passes.
 - **Advice in a refusal.** Follow it in a probe. That of `refuse_if_away` said to delete the database,
@@ -22,9 +21,7 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
   in `cli.run_summarise`, with two real processes: a stand-in `claude` that sleeps, and prints `[]` for `agents`.
 - **Which Claude Code is asked.** `claude.own_folder` has to be the folder deleted from.
 - **Lists of what stays.** Compare them with Claude Code's documentation, under "Application data".
-- **Untested** on 2026-12-30: both calls of `refuse_if_away` one at a time, `own_folder` in `cli.beside`,
-  calls in `HELD`, the umask in `run_summarise`. From the first review: `onerror` in `sizes`, the second
-  `nothing_unread` in `run_rm`, `visible` in `cli.recall`.
+- **Untested branches** named by the first reviews each have a test since bb915ad.
 
 - **Choosing by project** (2026-12-30, 4d14761..66a2c35, fixed in the commit after). `removing.unloaded` compared a
   matching folder with every id in the database, not with those that matched, so a session left out was silent. The
@@ -39,8 +36,9 @@ reviewed on 2026-12-30. What to look for if that code changes, and what was stil
 
 - **An answer for many hides what a question shows** (2026-12-30, 31e1df3..3cf06af). `a` in `rm -i` skips questions
   that name the sessions keeping shared text. Fixed in aed43af for sessions outside the project: `some` in
-  `removing.questions` names them in the heading. Still so then for one kept earlier in the same project: after `n`,
-  other questions, then `a`, a later fork of it goes and only the kept one's own question had linked the two.
+  `removing.questions` names them in the heading. Since bb915ad `kept` in
+  `questions` names those kept earlier in the project, at each later question. Still unsaid (probed 2026-12-30): two
+  forks of one session aren't `RELATED`, so with the original and one fork going, the other isn't named as keeping text.
   Compare what `-i` with `a`, `--yes` and the bare list each say of the same sessions.
 
 **Why:** people use `rm` to get rid of secrets, and there is no undo. A false "deleted" is the worst result.
