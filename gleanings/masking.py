@@ -35,7 +35,10 @@ FORMS = {
     rf"|\s++[\w-]++:{VALUE}{{0,300}}?\s[\w+/=]{{20,}}+{REST})",
 }
 
-SLASH = r"\\{0,7}/"  # in text, or escaped, as some JSON has it. The limit keeps a match quick
+# A slash in text, or escaped, as some JSON has it. Each time JSON is put in a string of other JSON,
+# the backslashes double and one is added: 1, 3, 7. The limit allows for three times, and keeps a
+# match quick.
+SLASH = r"\\{0,7}/"
 
 # Credentials that can be told by what is around them, which is kept. Once one is found, all of it
 # up to a space, a quote or a backslash is hidden, since a password can hold any other character.

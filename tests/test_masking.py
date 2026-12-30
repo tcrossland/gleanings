@@ -32,7 +32,8 @@ class MaskingTest(unittest.TestCase):
 
     def test_named_value_with_escaped_slashes_is_masked_to_its_end(self) -> None:
         for name in ("privateKey", "client_secret"):
-            for start in ("Zx9", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"):  # a slash early, and late
+            # Before the first slash: no digit, no letter, a few of both, and many of both.
+            for start in ("Zxy", "999", "Zx9", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"):
                 for slash in ("/", "\\/", "\\\\\\/"):
                     with self.subTest(name=name, start=start, slash=slash):
                         value = slash.join([start, *["Zx9"] * 20]) + "=="
